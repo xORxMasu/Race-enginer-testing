@@ -90,8 +90,7 @@ def driver_report(laps, sector_laps=None, corner_findings=None, car=None, track=
             ]
             if len(diffs) == len(last["sector_times"]) and diffs:
                 worst = max(range(len(diffs)), key=diffs.__getitem__)
-                for i, diff in enumerate(diffs, 1):
-                    lines.append(f"Sector {i}: {diff:+.3f}s vs reference lap")
+                lines.append("See Track Guide for the full sector-by-sector timeline.")
                 if diffs[worst] > 0.15:
                     lines.append(f"FOCUS: Sector {worst + 1} is the largest loss ({diffs[worst]:+.3f}s). Compare braking, steering and throttle traces there.")
                 else:
