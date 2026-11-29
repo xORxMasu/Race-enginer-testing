@@ -37,7 +37,30 @@ class GarageSheetTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0]["current"], "4")
         self.assertTrue(candidates[0]["provisional"])
-        self.assertIn("step softer", candidates[0]["suggested"])
+        self.assertEqual(candidates[0]["suggested"], "3")
+        self.assertIn("VERIFY", candidates[0]["reason"])
+
+    def test_applied_setup_value_restarts_suggested_number(self):
+        finding = [{"setting": "Rear anti-roll bar", "signal": "Corrections on throttle"}]
+        first = suggested_rows(SAMPLE, finding)
+        proposed = [r for items in first.values() for r in items if r["reason"]]
+        self.assertEqual(proposed[0]["suggested"], "3")
+        changed = {
+            "Chassis": {"Rear": {"ARB": "3"}},
+        }
+        second = suggested_rows(changed, finding)
+        proposed_again = [r for items in second.values() for r in items if r["reason"]]
+        self.assertEqual(proposed_again[0]["current"], "3")
+        self.assertEqual(proposed_again[0]["suggested"], "2")
+
+    def test_non_count_antiroll_does_not_invent_numeric_increment(self):
+        groups = suggested_rows(
+            {"Chassis": {"Rear": {"ARB": "25.0 mm"}}},
+            [{"setting": "Rear anti-roll bar"}]
+        )
+        proposed = [r for items in groups.values() for r in items if r["reason"]]
+        self.assertEqual(len(proposed), 1)
+        self.assertEqual(proposed[0]["suggested"], "Check softer option")
 
     def test_without_findings_shows_same_current_and_suggested(self):
         groups = suggested_rows(SAMPLE, [])
