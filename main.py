@@ -17,6 +17,7 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
+from car_dynamics import DynamicsAnalyzer, OPTIONAL_CHANNELS
 from driver_analysis import driver_report
 from track_guide import guide_data, guide_report
 from garage_sheet import suggested_rows, summarize_sheet
@@ -27,7 +28,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.8.9-beta"
+VERSION = "0.9.0-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -94,8 +95,10 @@ count = 0
 analyzer = LapAnalyzer()
 position_analyzer = PositionComparison()
 corner_analyzer = CornerAnalyzer()
+dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 setup_plan = SetupPlan()
+setup_plan.set_mode("Build Setup")
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -105,6 +108,8 @@ keys = [
     "LRtempCM", "LRtempCR", "RRtempCL", "RRtempCM",
     "RRtempCR", "LFshockDefl", "RFshockDefl",
     "LRshockDefl", "RRshockDefl", "IsOnTrack", "OnPitRoad",
+    *[item for item in OPTIONAL_CHANNELS if item not in (
+        "LFshockDefl", "RFshockDefl", "LRshockDefl", "RRshockDefl")],
 ]
 
 
@@ -346,7 +351,7 @@ def refresh_garage_sheet(force=False):
     findings = setup_plan.findings(live_findings)
     try:
         digest = json.dumps(
-            [setup, findings, setup_plan.garage_active,
+            [setup, findings, setup_plan.mode, setup_plan.garage_active,
              setup_plan.pending_new_laps, setup_plan.note],
             sort_keys=True, default=str, ensure_ascii=False
         )
@@ -370,6 +375,27 @@ def refresh_garage_sheet(force=False):
         )
 
 
+def change_setup_mode(mode):
+    if not setup_plan.set_mode(mode):
+        messagebox.showinfo(
+            "Finish current experiment",
+            "Complete the garage adjustment and two clean comparison laps "
+            "before switching setup modes.",
+        )
+        return False
+    refresh_setup()
+    refresh_smart_advisor()
+    refresh_dynamics()
+    return True
+
+
+ui.set_setup_mode_callback(change_setup_mode)
+
+
+def refresh_dynamics():
+    ui.render_dynamics(dynamics_analyzer.report(setup_plan.mode))
+
+
 def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
@@ -387,6 +413,7 @@ def refresh_setup(*_args):
     refresh_garage_sheet()
     notes = [
         "GARAGE / SETUP ENGINEER",
+        "Mode: " + setup_plan.mode,
         "Car: " + verified_car(name),
         "Track: " + str(current_track),
         "",
@@ -443,6 +470,10 @@ def refresh_smart_advisor():
         "",
         "NEXT ACTION",
         setup_plan.note,
+        "Mode: " + setup_plan.mode,
+        "",
+        "CAR DYNAMICS",
+        f"{len(dynamics_analyzer.samples)} on-track samples; open Car Dynamics for suspension, wheel speed and G-force measurements.",
         "",
         "GARAGE CHANGES DETECTED",
         setup_tracker.report(),
@@ -478,6 +509,7 @@ ttk.Button(bar, text="Refresh Analysis", command=lambda: (
 )).pack(side="left", padx=5)
 refresh_setup()
 refresh_smart_advisor()
+refresh_dynamics()
 refresh_driver_analysis()
 refresh_track_guide()
 refresh_diagnostics()
@@ -522,6 +554,7 @@ def tick():
             car.configure(text="Car: " + name)
             track.configure(text="Track: " + location)
             refresh_live_header(vals)
+            dynamics_analyzer.sample(name, location, vals, latest["available_variables"])
             setup_plan.reset_identity((name, location, vals.get("SessionNum")))
             in_garage = vals.get("IsOnTrack") is not True or vals.get("OnPitRoad") is True
             before_findings, _ = corner_analyzer.findings()
@@ -534,6 +567,7 @@ def tick():
                 # Display and pin the plan first. Garage changes can occur before
                 # the driver has had time to read or apply the suggested settings.
                 setup_plan.applied_change()
+                dynamics_analyzer.reset()
                 if not in_garage:
                     corner_analyzer.new_setup_baseline()
                     analyzer.reset()
@@ -613,6 +647,8 @@ def tick():
         refresh_diagnostics()
         if latest:
             refresh_garage_sheet()
+        if ui.mode == "Car Dynamics" and ui.frames["Setup Engineer"].winfo_manager():
+            refresh_dynamics()
         if ui.frames["Track Guide"].winfo_manager():
             refresh_track_guide()
         tick._last_ui = now
@@ -643,6 +679,12 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             refresh_driver_analysis()
             ui.show_page("Lap Analysis")
             ui.show_page("Setup Engineer")
+            ui.show_sheet("Car Dynamics")
+            refresh_dynamics()
+            ui.setup_approach.set("Fine Tuning")
+            ui._setup_mode_changed()
+            ui.setup_approach.set("Build Setup")
+            ui._setup_mode_changed()
             ui.show_sheet("Tires")
             ui.show_sheet("Setup Sheet")
             refresh_garage_sheet(force=True)
