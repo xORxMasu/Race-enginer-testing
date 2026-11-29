@@ -123,7 +123,7 @@ class Dashboard:
             ("◴  Lap Analysis", "Lap Analysis", True),
             ("▥  Driver Analysis", "Driver Analysis", True),
             ("⚒  Setup Engineer", "Setup Engineer", True),
-            ("▱  Track Guide", "Track Guide", False),
+            ("▱  Track Guide", "Track Guide", True),
             ("♙  Team", "Team", False),
             ("⚙  Settings", "Settings", True),
         ):
@@ -158,13 +158,14 @@ class Dashboard:
         self.controls = self._metric(session_row, "PEDALS", "—", 13)
 
         self.frames = {}
-        for page in ("Dashboard", "Lap Analysis", "Driver Analysis", "Setup Engineer", "Settings"):
+        for page in ("Dashboard", "Lap Analysis", "Driver Analysis", "Track Guide", "Setup Engineer", "Settings"):
             page_frame = tk.Frame(self.content, bg=BG)
             self.frames[page] = page_frame
 
         self._build_setup(self.frames["Setup Engineer"])
         self._build_analysis(self.frames["Lap Analysis"])
         self._build_driver_analysis(self.frames["Driver Analysis"])
+        self._build_track_guide(self.frames["Track Guide"])
         self._build_home(self.frames["Dashboard"])
         self._build_settings(self.frames["Settings"])
 
@@ -211,6 +212,77 @@ class Dashboard:
             "with iRacing connected."
         )
         self.driver_text.configure(state="disabled")
+
+    def _build_track_guide(self, parent):
+        mklabel(parent, "TRACK GUIDE", 19, PURPLE_LIGHT, bold=True).pack(
+            fill="x", padx=22, pady=(15, 5))
+        mklabel(
+            parent,
+            "Track information from iRacing, official sector boundaries, and "
+            "observations from your validated clean laps. No guessed braking markers.",
+            11, MUTED, wraplength=860, justify="left",
+        ).pack(fill="x", padx=22, pady=(0, 9))
+        mklabel(parent, "SECTOR LAYOUT • LAP DISTANCE", 12, TEXT, bold=True).pack(
+            fill="x", padx=22, pady=(1, 5))
+        self.track_guide_canvas = tk.Canvas(
+            parent, bg=SURFACE, height=84, bd=0,
+            highlightthickness=1, highlightbackground="#362747",
+        )
+        self.track_guide_canvas.pack(fill="x", padx=20, pady=(0, 12))
+        self.track_guide_canvas.bind(
+            "<Configure>", lambda _event: self.render_track_guide_chart())
+        self.track_guide_data = {}
+        self.track_guide_text = tk.Text(
+            parent, bg=SURFACE, fg=TEXT, font=("Consolas", 10),
+            wrap="word", relief="flat", padx=18, pady=14,
+            highlightthickness=1, highlightbackground="#362747",
+        )
+        self.track_guide_text.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+        self.track_guide_text.insert("1.0", "Connect to iRacing to load the track guide.")
+        self.track_guide_text.configure(state="disabled")
+
+    def render_track_guide(self, data, report):
+        self.track_guide_data = data
+        self.track_guide_text.configure(state="normal")
+        self.track_guide_text.delete("1.0", "end")
+        self.track_guide_text.insert("1.0", report)
+        self.track_guide_text.configure(state="disabled")
+        self.render_track_guide_chart()
+
+    def render_track_guide_chart(self):
+        canvas = self.track_guide_canvas
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 240)
+        left, right = 22, width - 22
+        top, bottom = 22, 49
+        sectors = self.track_guide_data.get("sections", [])
+        if not sectors:
+            canvas.create_text(
+                left, 34, anchor="w", fill=MUTED,
+                font=("Segoe UI", 10),
+                text="Sector layout unavailable until iRacing provides track definitions",
+            )
+            return
+        colors = ("#522c7d", "#7431a0", "#4f3887", "#8850b0")
+        for i, sector in enumerate(sectors):
+            x0 = left + (right - left) * sector["start_pct"] / 100
+            x1 = left + (right - left) * sector["end_pct"] / 100
+            canvas.create_rectangle(
+                x0, top, x1, bottom, fill=colors[i % len(colors)],
+                outline=BG, width=2)
+            if x1 - x0 >= 36:
+                canvas.create_text(
+                    (x0 + x1) / 2, (top + bottom) / 2,
+                    text=str(sector["number"]), fill=TEXT,
+                    font=("Segoe UI", 10, "bold"))
+        pct = self.track_guide_data.get("live_pct")
+        if pct is not None:
+            x = left + (right - left) * pct / 100
+            canvas.create_line(x, top - 8, x, bottom + 7, fill=GREEN, width=3)
+        canvas.create_text(left, bottom + 16, text="START / FINISH",
+                           anchor="w", fill=MUTED, font=("Segoe UI", 8))
+        canvas.create_text(right, bottom + 16, text="100%",
+                           anchor="e", fill=MUTED, font=("Segoe UI", 8))
 
     def _build_home(self, parent):
         mklabel(parent, "RACE DASHBOARD", 19, PURPLE_LIGHT, bold=True).pack(
