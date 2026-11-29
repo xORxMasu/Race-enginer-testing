@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sqlite3
+import threading
 import time
 import tkinter as tk
 import urllib.error
@@ -18,11 +19,12 @@ from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
+from app_updater import get_update, download_verified, launch_install, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.3-beta"
+VERSION = "0.7.4-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -175,49 +177,81 @@ ttk.Button(bar, text="Open data folder", command=lambda: os.startfile(ROOT)).pac
 
 
 def check_updates():
-    """Include prereleases, unlike GitHub's /releases/latest API (404 without stable releases)."""
-    try:
-        request = urllib.request.Request(
-            RELEASES_API_URL,
-            headers={"User-Agent": "RaceEngineer/" + VERSION,
-                     "Accept": "application/vnd.github+json"},
-        )
-        with urllib.request.urlopen(request, timeout=8) as response:
-            releases = json.load(response)
-        releases = [r for r in releases if not r.get("draft") and r.get("tag_name")]
-        if not releases:
+    """Opt-in full Windows update: find, verify, stage, restart and replace."""
+    if updater_button.instate(["disabled"]):
+        return
+    updater_button.configure(state="disabled", text="Checking...")
+    info.configure(text="Checking official GitHub releases for updates...")
+
+    def report_error(title, error):
+        def display():
+            updater_button.configure(state="normal", text="Update Race Engineer")
+            info.configure(text="Update unavailable • Existing application unchanged")
+            if messagebox.askyesno(
+                title,
+                str(error) + "\n\nOpen the official GitHub releases page instead?",
+            ):
+                webbrowser.open(RELEASES_PAGE)
+        app.after(0, display)
+
+    def progress(percent):
+        app.after(0, lambda n=percent: info.configure(text=f"Downloading verified update: {n}%"))
+
+    def install_after_download(staged):
+        def ready():
+            try:
+                launch_install(staged)
+            except Exception as exc:
+                report_error("Automatic installation unavailable", exc)
+                return
+            info.configure(text="Update verified. Closing to install and restart...")
+            close()
+        app.after(0, ready)
+
+    def download_worker(update):
+        try:
+            staged = download_verified(update, progress)
+        except Exception as exc:
+            report_error("Update download failed", exc)
+            return
+        install_after_download(staged)
+
+    def checked(update):
+        if update is None:
+            updater_button.configure(state="normal", text="Update Race Engineer")
+            info.configure(text="Race Engineer is up to date")
             messagebox.showinfo(
                 "Race Engineer updates",
-                "No downloadable public release is published yet. "
-                "The beta build is still available in the GitHub Actions page."
+                f"You are already running the newest available release ({VERSION}).",
             )
             return
-        release = releases[0]
-        newest = release["tag_name"].removeprefix("v")
-        if newest == VERSION:
-            messagebox.showinfo("Race Engineer updates", "You're on the current published beta (" + VERSION + ").")
-            return
-        # Compare numeric versions; avoid offering old releases when using a newer dev build.
-        import re
-        def version_parts(v):
-            return tuple(int(n) for n in re.findall(r"\\d+", v))
-        if version_parts(newest) <= version_parts(VERSION):
-            messagebox.showinfo("Race Engineer updates", "No newer published beta is available.")
-            return
-        if messagebox.askyesno(
-            "Race Engineer update",
-            f"Version {newest} is available. Open the verified GitHub Release to download it?\n\n"
-            "Close Race Engineer before replacing its executable."
+        updater_button.configure(state="normal", text="Update Race Engineer")
+        if not messagebox.askyesno(
+            "Install Race Engineer update?",
+            f"Found {update['tag']} on the official GitHub release page.\n\n"
+            "Download the Windows executable, check its GitHub SHA-256 checksum, "
+            "close Race Engineer and relaunch the new version?\n\n"
+            "Your local telemetry and settings will be preserved.",
         ):
-            webbrowser.open(release.get("html_url") or RELEASES_URL)
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-        messagebox.showwarning(
-            "Race Engineer updates",
-            "Could not contact GitHub for updates. Check your internet connection.\n" + str(exc)
-        )
+            info.configure(text="Update cancelled. Existing program unchanged.")
+            return
+        updater_button.configure(state="disabled", text="Downloading...")
+        thread = threading.Thread(target=download_worker, args=(update,), daemon=True)
+        thread.start()
+
+    def check_worker():
+        try:
+            update = get_update(VERSION)
+        except Exception as exc:
+            report_error("Update check failed", exc)
+            return
+        app.after(0, lambda result=update: checked(result))
+
+    threading.Thread(target=check_worker, daemon=True).start()
 
 
-ttk.Button(bar, text="Check updates", command=check_updates).pack(side="left", padx=5)
+updater_button = ttk.Button(bar, text="Update Race Engineer", command=check_updates)
+updater_button.pack(side="left", padx=5)
 
 
 def show_text(widget, message):
