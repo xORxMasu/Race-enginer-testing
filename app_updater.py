@@ -116,8 +116,8 @@ def require_installed_application():
     uninstaller = target.parent / "Uninstall.exe"
     if not manifest_path.is_file() or not uninstaller.is_file():
         raise UpdateError(
-            "This copy of Race Engineer is running outside the Windows installation.\\n\\n"
-            f"Running file: {target}\\n\\n"
+            "This copy of Race Engineer is running outside the Windows installation.\n\n"
+            f"Running file: {target}\n\n"
             "Open Race Engineer from the Windows Start Menu instead. "
             "If it is not installed, run RaceEngineer-Setup.exe from the "
             "official GitHub Releases page once."
