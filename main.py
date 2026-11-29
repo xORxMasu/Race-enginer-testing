@@ -12,14 +12,16 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 import irsdk
+from lap_analysis import LapAnalyzer
 
-VERSION = "0.2.0-beta.1"
+VERSION = "0.3.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
-LATEST_RELEASE_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases/latest"
+RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
 ROOT.mkdir(parents=True, exist_ok=True)
 db = sqlite3.connect(ROOT / "telemetry.sqlite3")
 db.execute("CREATE TABLE IF NOT EXISTS samples (session TEXT, captured REAL, payload TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS laps (captured REAL, car TEXT, track TEXT, payload TEXT)")
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -106,6 +108,7 @@ latest = {}
 last_commit = 0
 last_try = 0
 count = 0
+analyzer = LapAnalyzer()
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -160,22 +163,46 @@ ttk.Button(bar, text="Open data folder", command=lambda: os.startfile(ROOT)).pac
 
 
 def check_updates():
-    # Read-only check. Never fetch or run executable content automatically.
+    """Include prereleases, unlike GitHub's /releases/latest API (404 without stable releases)."""
     try:
         request = urllib.request.Request(
-            LATEST_RELEASE_URL,
-            headers={"User-Agent": "RaceEngineer/" + VERSION, "Accept": "application/vnd.github+json"},
+            RELEASES_API_URL,
+            headers={"User-Agent": "RaceEngineer/" + VERSION,
+                     "Accept": "application/vnd.github+json"},
         )
-        with urllib.request.urlopen(request, timeout=5) as response:
-            release = json.load(response)
-        newest = release.get("tag_name", "")
-        if newest and newest.lstrip("v") != VERSION:
-            if messagebox.askyesno("Race Engineer update", f"Release {newest} is available. Open official downloads page?"):
-                webbrowser.open(RELEASES_URL)
-        else:
-            messagebox.showinfo("Race Engineer", "No newer stable release was detected. Check Releases for betas.")
+        with urllib.request.urlopen(request, timeout=8) as response:
+            releases = json.load(response)
+        releases = [r for r in releases if not r.get("draft") and r.get("tag_name")]
+        if not releases:
+            messagebox.showinfo(
+                "Race Engineer updates",
+                "No downloadable public release is published yet. "
+                "The beta build is still available in the GitHub Actions page."
+            )
+            return
+        release = releases[0]
+        newest = release["tag_name"].removeprefix("v")
+        if newest == VERSION:
+            messagebox.showinfo("Race Engineer updates", "You're on the current published beta (" + VERSION + ").")
+            return
+        # Compare numeric versions; avoid offering old releases when using a newer dev build.
+        import re
+        def version_parts(v):
+            return tuple(int(n) for n in re.findall(r"\\d+", v))
+        if version_parts(newest) <= version_parts(VERSION):
+            messagebox.showinfo("Race Engineer updates", "No newer published beta is available.")
+            return
+        if messagebox.askyesno(
+            "Race Engineer update",
+            f"Version {newest} is available. Open the verified GitHub Release to download it?\\n\\n"
+            "Close Race Engineer before replacing its executable."
+        ):
+            webbrowser.open(release.get("html_url") or RELEASES_URL)
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-        messagebox.showwarning("Update check", f"Could not check for updates: {exc}")
+        messagebox.showwarning(
+            "Race Engineer updates",
+            "Could not contact GitHub for updates. Check your internet connection.\\n" + str(exc)
+        )
 
 
 ttk.Button(bar, text="Check updates", command=check_updates).pack(side="left", padx=5)
@@ -217,6 +244,9 @@ def refresh_diagnostics():
         "Lap: " + str(v.get("Lap")),
         "Lap time (last): " + fmt(v.get("LapLastLapTime")) + " s",
         "Recorded samples this stint: " + str(count),
+        "",
+        "AUTOMATIC LAP ANALYSIS",
+        analyzer.summary(),
         "",
         "Available telemetry fields: " + str(len(latest.get("available_variables") or [])),
         "Garage setup: " + ("Reported by SDK" if latest.get("setup") is not None else
@@ -277,6 +307,7 @@ def refresh_setup(*_args):
         "This is driver-feedback guidance, NOT an automated car-specific diagnosis. "
         "Check which settings actually exist for the VF Commodore or FG Falcon."
     )
+    displayed += "\\n\\nAUTOMATIC TELEMETRY OBSERVATIONS\\n" + analyzer.notes()
     show_text(setup_text, displayed)
 
 
@@ -328,6 +359,14 @@ def tick():
                 text=f"Throttle {fmt(vals['Throttle'], 100)}%    Brake {fmt(vals['Brake'], 100)}%"
                 f"    Fuel {fmt(vals['FuelLevel'])} L    Lap {vals['Lap']}"
             )
+            completed_lap = analyzer.sample(name, location, vals)
+            if completed_lap:
+                db.execute(
+                    "INSERT INTO laps VALUES (?, ?, ?, ?)",
+                    (time.time(), name, location, json.dumps(completed_lap)),
+                )
+                db.commit()
+                refresh_setup()
             if record and vals["IsOnTrack"]:
                 db.execute(
                     "INSERT INTO samples VALUES (?, ?, ?)",
@@ -338,6 +377,7 @@ def tick():
                 db.commit()
                 last_commit = now
         else:
+            analyzer.reset()
             status.configure(text="Waiting for iRacing...", fg="#c084fc")
             car.configure(text="Car: —")
             track.configure(text="Track: —")
