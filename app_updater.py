@@ -1,9 +1,9 @@
-"""Opt-in GitHub release updater for the frozen Windows Race Engineer executable.
+"""Opt-in installed Race Engineer updates from official GitHub releases.
 
-Checks the official repository's prereleases, downloads only the exact
-RaceEngineer.exe release asset, and requires GitHub's sha256 asset digest.
-The update is staged beside the running executable and installed after exit
-by a detached PowerShell process. No installer or extra dependencies needed.
+Full install uses PyInstaller onedir and NSIS (no per-launch extraction).
+Later updates download a verified per-file patch when the installed manifest is
+the exact base; older versions fall back to a verified full onedir archive.
+A detached Windows PowerShell helper installs files after Race Engineer exits.
 """
 import hashlib
 import json
@@ -12,8 +12,8 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,7 +21,11 @@ REPO = "xORxMasu/Race-enginer-testing"
 RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases?per_page=20"
 RELEASES_PAGE = "https://github.com/" + REPO + "/releases"
 ASSET_NAME = "RaceEngineer.exe"
-MAX_BYTES = 90 * 1024 * 1024
+MANIFEST_ASSET = "RaceEngineer-manifest.json"
+FULL_ASSET = "RaceEngineer-full.zip"
+PATCH_ASSET = "RaceEngineer-patch.zip"
+MAX_BYTES = 250 * 1024 * 1024
+MAX_FILES = 2500
 
 
 class UpdateError(RuntimeError):
@@ -29,53 +33,50 @@ class UpdateError(RuntimeError):
 
 
 def version_key(value):
-    """Only compare known numeric beta versions; no arbitrary remote tags."""
     v = str(value).removeprefix("v")
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-beta(?:\.(\d+))?)?", v)
-    if not match:
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-beta(?:\.(\d+))?)?", v)
+    if not m:
         return None
-    major, minor, patch, beta_n = match.groups()
-    # A final release ranks after a prerelease with matching numeric version.
-    stable = "-beta" not in v
-    return tuple(map(int, (major, minor, patch))) + (1 if stable else 0, int(beta_n or 0))
+    a, b, c, beta = m.groups()
+    return (int(a), int(b), int(c), 1 if "-beta" not in v else 0, int(beta or 0))
+
+
+def valid_asset(url, digest, size, tag, name):
+    parsed = urlparse(url)
+    return (
+        parsed.scheme == "https" and parsed.netloc == "github.com"
+        and not parsed.query and not parsed.fragment
+        and parsed.path == f"/{REPO}/releases/download/{tag}/{name}"
+        and bool(re.fullmatch(r"sha256:[a-fA-F0-9]{64}", str(digest)))
+        and isinstance(size, int) and 16 <= size <= MAX_BYTES
+    )
 
 
 def select_update(releases, current_version):
-    current_key = version_key(current_version)
-    if current_key is None:
-        raise UpdateError("This build has an unrecognized version tag.")
-    selected = None
+    key = version_key(current_version)
+    if key is None:
+        raise UpdateError("Current version is not a supported release.")
+    choices = []
     for release in releases:
         if not isinstance(release, dict) or release.get("draft"):
             continue
-        tag = release.get("tag_name")
-        key = version_key(tag)
-        if key is None or key <= current_key:
+        tag = str(release.get("tag_name", ""))
+        release_key = version_key(tag)
+        if release_key is None or release_key <= key:
             continue
+        assets = {}
         for asset in release.get("assets", ()):
-            if asset.get("name") != ASSET_NAME:
+            name = asset.get("name")
+            if name not in (MANIFEST_ASSET, FULL_ASSET, PATCH_ASSET):
                 continue
-            url = str(asset.get("browser_download_url", ""))
-            digest = str(asset.get("digest", ""))
-            size = asset.get("size")
-            if not valid_asset(url, digest, size, tag):
-                continue
-            item = {"tag": tag, "url": url, "sha256": digest.split(":", 1)[1].lower(), "size": size}
-            if selected is None or key > selected[0]:
-                selected = (key, item)
-    return selected[1] if selected else None
-
-
-def valid_asset(url, digest, size, tag):
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.netloc != "github.com":
-        return False
-    if parsed.query or parsed.fragment or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
-        return False
-    if not isinstance(size, int) or not 10_000 <= size <= MAX_BYTES:
-        return False
-    expected = f"/{REPO}/releases/download/{tag}/{ASSET_NAME}"
-    return parsed.path == expected
+            url, checksum, size = (
+                asset.get("browser_download_url"), asset.get("digest"), asset.get("size")
+            )
+            if valid_asset(url, checksum, size, tag, name):
+                assets[name] = {"url": url, "sha256": checksum.split(":", 1)[1].lower(), "size": size}
+        if MANIFEST_ASSET in assets and FULL_ASSET in assets:
+            choices.append((release_key, {"tag": tag, "assets": assets}))
+    return max(choices, key=lambda item: item[0])[1] if choices else None
 
 
 def get_update(current_version):
@@ -87,94 +88,205 @@ def get_update(current_version):
     try:
         with urllib.request.urlopen(req, timeout=12) as response:
             releases = json.load(response)
-    except (OSError, ValueError, urllib.error.URLError) as exc:
-        raise UpdateError("Could not check GitHub releases. " + str(exc)) from exc
+    except Exception as exc:
+        raise UpdateError(f"Couldn't check GitHub releases: {exc}") from exc
     if not isinstance(releases, list):
-        raise UpdateError("GitHub release API returned an unexpected response.")
+        raise UpdateError("Unexpected GitHub release response.")
     return select_update(releases, current_version)
 
 
 def current_executable():
     if os.name != "nt" or not getattr(sys, "frozen", False):
-        raise UpdateError("Automatic install works only from the packaged Windows RaceEngineer.exe.")
+        raise UpdateError("Updates require the installed Windows release.")
     target = Path(sys.executable).resolve()
     if target.suffix.lower() != ".exe":
-        raise UpdateError("The application path is not a Windows .exe.")
+        raise UpdateError("The app is not running from an executable.")
     return target
 
 
-def download_verified(update, progress=None):
-    """Downloads to same directory as current exe, ready for replacement."""
+def installed_version():
     target = current_executable()
-    staging_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
-    staging_dir.mkdir(parents=True, exist_ok=True)
-    staged = staging_dir / "RaceEngineer.update.exe"
+    path = target.parent / MANIFEST_ASSET
     try:
-        req = urllib.request.Request(
-            update["url"], headers={"User-Agent": "RaceEngineer-Updater/1"}
-        )
-        digest = hashlib.sha256()
-        total = 0
-        with urllib.request.urlopen(req, timeout=40) as response, staged.open("wb") as output:
-            # urllib can follow Github's asset CDN redirects, but the requested
-            # origin is pinned to the canonical Github asset URL.
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data.get("version")
+
+
+def _valid_path(name):
+    p = Path(name.replace("\\", "/"))
+    parts = name.replace("\\", "/").split("/")
+    return (
+        bool(name) and len(name) < 260 and not name.startswith(("/", "\\"))
+        and all(part not in ("", ".", "..") for part in parts)
+        and ":" not in name and "\x00" not in name
+        and not p.is_absolute()
+    )
+
+
+def validate_manifest(manifest, release_version):
+    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+        raise UpdateError("Invalid release manifest schema.")
+    if manifest.get("version") != release_version:
+        raise UpdateError("Manifest version differs from release tag.")
+    files = manifest.get("files")
+    changed = manifest.get("changed")
+    if not isinstance(files, dict) or not isinstance(changed, list):
+        raise UpdateError("Incomplete file manifest.")
+    if not 1 <= len(files) <= MAX_FILES or "RaceEngineer.exe" not in files:
+        raise UpdateError("Invalid number of application files.")
+    for path, meta in files.items():
+        if not _valid_path(path) or not isinstance(meta, dict):
+            raise UpdateError("Unsafe application file path.")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("sha256", ""))):
+            raise UpdateError("Missing per-file checksum.")
+        if not isinstance(meta.get("size"), int) or meta["size"] < 0:
+            raise UpdateError("Invalid file size.")
+    if len(changed) != len(set(changed)) or any(name not in files for name in changed):
+        raise UpdateError("Invalid patch file list.")
+    return manifest
+
+
+def _fetch_asset(asset, path, progress=None):
+    digest = hashlib.sha256()
+    total = 0
+    req = urllib.request.Request(
+        asset["url"], headers={"User-Agent": "RaceEngineer-Updater/2"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response, path.open("wb") as out:
             while True:
-                block = response.read(262144)
+                block = response.read(256 * 1024)
                 if not block:
                     break
                 total += len(block)
-                if total > MAX_BYTES or total > update["size"]:
-                    raise UpdateError("Downloaded file exceeds the expected size.")
+                if total > asset["size"] or total > MAX_BYTES:
+                    raise UpdateError("Update asset exceeds its published size.")
                 digest.update(block)
-                output.write(block)
+                out.write(block)
                 if progress:
-                    progress(min(100, int(total * 100 / update["size"])))
-        if total != update["size"] or digest.hexdigest().lower() != update["sha256"]:
-            raise UpdateError("Download checksum or size did not match GitHub's release metadata.")
-        return staged
+                    progress(min(100, int(total * 100 / asset["size"])))
     except Exception as exc:
-        try:
-            staged.unlink(missing_ok=True)
-        except OSError:
-            pass
-        if isinstance(exc, UpdateError):
-            raise
-        raise UpdateError(f"Could not download or save update: {exc}") from exc
+        path.unlink(missing_ok=True)
+        raise UpdateError(f"Download failed: {exc}") from exc
+    if total != asset["size"] or digest.hexdigest() != asset["sha256"]:
+        path.unlink(missing_ok=True)
+        raise UpdateError("Downloaded file does not match GitHub's SHA-256 checksum.")
+    return path
 
 
-# The installer is intentionally narrow and only acts on the two fixed file paths.
-# It waits for the running process to exit, saves the previous exe as a backup,
-# installs the verified staged file, then starts the replacement. On failed
-# replacement it restores the backup and leaves a readable error log.
+def download_verified(update, progress=None):
+    target = current_executable()
+    stage = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
+    stage.mkdir(parents=True, exist_ok=True)
+    # Version is a validated numeric release tag before reaching this function.
+    if version_key(update["tag"]) is None:
+        raise UpdateError("Unexpected version in update metadata.")
+    manifest_path = stage / MANIFEST_ASSET
+    _fetch_asset(update["assets"][MANIFEST_ASSET], manifest_path)
+    manifest = validate_manifest(json.loads(manifest_path.read_text("utf-8")), update["tag"].removeprefix("v"))
+    base = installed_version()
+    patch_eligible = (
+        base == manifest.get("base_version")
+        and PATCH_ASSET in update["assets"]
+        and base is not None
+    )
+    kind = "patch" if patch_eligible else "full"
+    asset_name = PATCH_ASSET if patch_eligible else FULL_ASSET
+    archive = stage / asset_name
+    _fetch_asset(update["assets"][asset_name], archive, progress=progress)
+    expected = set(manifest["changed"] if patch_eligible else manifest["files"])
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            archive_files = [f for f in zf.infolist() if not f.is_dir()]
+            if len(archive_files) != len(expected):
+                raise UpdateError("Update archive has an unexpected number of files.")
+            if any(not _valid_path(item.filename) or item.file_size > MAX_BYTES
+                   for item in archive_files):
+                raise UpdateError("Unsafe path or size in the downloaded archive.")
+            if {f.filename for f in archive_files} != expected:
+                raise UpdateError("Update archive contents do not match the manifest.")
+            # Verify every changed/full file before executing the installer.
+            for item in archive_files:
+                h = hashlib.sha256()
+                total = 0
+                with zf.open(item) as content:
+                    while True:
+                        block = content.read(256 * 1024)
+                        if not block:
+                            break
+                        h.update(block)
+                        total += len(block)
+                meta = manifest["files"][item.filename]
+                if h.hexdigest() != meta["sha256"] or total != meta["size"]:
+                    raise UpdateError("An application file failed SHA-256 verification.")
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise UpdateError(f"Invalid update archive: {exc}") from exc
+    return {"archive": archive, "manifest": manifest_path, "kind": kind, "stage": stage}
+
+
 _INSTALL_SCRIPT = r'''
 param(
     [Parameter(Mandatory=$true)][int]$ParentPid,
     [Parameter(Mandatory=$true)][string]$Target,
-    [Parameter(Mandatory=$true)][string]$Staged,
+    [Parameter(Mandatory=$true)][string]$Archive,
+    [Parameter(Mandatory=$true)][string]$ManifestFile,
+    [Parameter(Mandatory=$true)][string]$Kind,
     [Parameter(Mandatory=$true)][string]$LogFile
 )
 $ErrorActionPreference = "Stop"
-$backup = "$Target.previous"
+$install = Split-Path -Parent $Target
+$base = Split-Path -Parent $install
+$stage = Join-Path $base "RaceEngineer.staged"
+$backup = Join-Path $base "RaceEngineer.previous"
 try {
-    try { Wait-Process -Id $ParentPid -Timeout 90 -ErrorAction SilentlyContinue } catch {}
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        try {
-            if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
-            Move-Item -LiteralPath $Target -Destination $backup -ErrorAction Stop
-            break
-        } catch {
-            if ($attempt -eq 29) { throw }
-            Start-Sleep -Seconds 1
+    if ($ParentPid -ne $PID) {
+        try { Wait-Process -Id $ParentPid -Timeout 120 -ErrorAction SilentlyContinue } catch {}
+    }
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+    if ($Kind -eq "patch") {
+        Copy-Item -Path (Join-Path $install "*") -Destination $stage -Recurse -Force
+    }
+    Expand-Archive -LiteralPath $Archive -DestinationPath $stage -Force
+    $manifest = Get-Content -LiteralPath $ManifestFile -Raw | ConvertFrom-Json
+    $wanted = @{}
+    foreach ($item in $manifest.files.PSObject.Properties) {
+        $name = $item.Name
+        if ($name.StartsWith("/") -or $name.Contains("..") -or $name.Contains(":")) {
+            throw "Unsafe manifest path."
+        }
+        $wanted[$name.Replace("/", "\")] = $true
+        $file = Join-Path $stage ($name.Replace("/", "\"))
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Update missing file: $name"
+        }
+        $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $item.Value.sha256) {
+            throw "Checksum mismatch after staging: $name"
         }
     }
-    try {
-        Move-Item -LiteralPath $Staged -Destination $Target -ErrorAction Stop
-        Start-Process -FilePath $Target -WorkingDirectory (Split-Path -Parent $Target)
-    } catch {
-        if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force }
-        if (Test-Path -LiteralPath $backup) {
-            Move-Item -LiteralPath $backup -Destination $Target -Force
+    foreach ($file in @(Get-ChildItem -LiteralPath $stage -Recurse -File)) {
+        $relative = $file.FullName.Substring($stage.Length + 1)
+        if (-not $wanted.ContainsKey($relative) -and
+            $relative -ne "RaceEngineer-manifest.json" -and
+            $relative -ne "Uninstall.exe") {
+            Remove-Item -LiteralPath $file.FullName -Force
         }
+    }
+    Copy-Item -LiteralPath $ManifestFile -Destination (Join-Path $stage "RaceEngineer-manifest.json") -Force
+    if ($Kind -eq "full" -and (Test-Path -LiteralPath (Join-Path $install "Uninstall.exe"))) {
+        Copy-Item -LiteralPath (Join-Path $install "Uninstall.exe") -Destination $stage -Force
+    }
+    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+    Move-Item -LiteralPath $install -Destination $backup -ErrorAction Stop
+    try {
+        Move-Item -LiteralPath $stage -Destination $install -ErrorAction Stop
+        Start-Process -FilePath $Target -WorkingDirectory $install
+    } catch {
+        if (Test-Path -LiteralPath $install) { Remove-Item -LiteralPath $install -Recurse -Force }
+        Move-Item -LiteralPath $backup -Destination $install -Force
         throw
     }
 } catch {
@@ -183,27 +295,26 @@ try {
 '''
 
 
-def launch_install(staged):
+def launch_install(download):
     target = current_executable()
-    staged = Path(staged).resolve()
-    staging_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
-    if staged != (staging_dir / "RaceEngineer.update.exe").resolve() or not staged.is_file():
-        raise UpdateError("Cannot install an unexpected update file.")
+    if target.parent.name.lower() != "raceengineer":
+        raise UpdateError("Install Race Engineer using its Windows installer first.")
+    archive = Path(download["archive"]).resolve()
+    manifest = Path(download["manifest"]).resolve()
+    stage = Path(download["stage"]).resolve()
+    if (archive.parent != stage or manifest.parent != stage
+            or archive.name not in (FULL_ASSET, PATCH_ASSET)
+            or manifest.name != MANIFEST_ASSET):
+        raise UpdateError("Unexpected staged update paths.")
     script_dir = Path(tempfile.mkdtemp(prefix="race-engineer-update-"))
     script = script_dir / "install.ps1"
     script.write_text(_INSTALL_SCRIPT, encoding="utf-8-sig")
-    log_file = staging_dir / "RaceEngineer-update-error.txt"
-    try:
-        subprocess.Popen(
-            [
-                "powershell.exe", "-NoProfile", "-NonInteractive",
-                "-ExecutionPolicy", "Bypass", "-File", str(script),
-                "-ParentPid", str(os.getpid()),
-                "-Target", str(target), "-Staged", str(staged),
-                "-LogFile", str(log_file),
-            ],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            close_fds=True,
-        )
-    except OSError as exc:
-        raise UpdateError("Could not launch the Windows updater: " + str(exc)) from exc
+    log_file = stage / "RaceEngineer-update-error.txt"
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+         "Bypass", "-File", str(script), "-ParentPid", str(os.getpid()),
+         "-Target", str(target), "-Archive", str(archive), "-ManifestFile",
+         str(manifest), "-Kind", download["kind"], "-LogFile", str(log_file)],
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        close_fds=True,
+    )
