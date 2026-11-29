@@ -1,24 +1,42 @@
-"""Track-position-based comparison of completed laps.
+"""Compare iRacing sectors using SDK SplitTimeInfo boundaries.
 
-Uses four equal distance ranges, not named corners. Findings are observations,
-not a determination that a car setup or driver caused the time difference.
+Timing is finalized after the SDK has had a moment to publish the just-completed
+lap. A misaligned last-lap time is rejected rather than attributed to a wrong lap.
 """
 import math
 from collections import deque
-
 from lap_time import format_lap_time
 
 
-def finite(value):
-    return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value))
+def valid(v):
+    return isinstance(v, (float, int)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def crossing(samples, fraction):
-    """Linear interpolation of SDK session clock at track fraction."""
+def extract_sectors(split_info):
+    """Use actual sector starts supplied by the track, not invented 25% splits."""
+    if not isinstance(split_info, dict):
+        return []
+    items = split_info.get("Sectors")
+    if not isinstance(items, list):
+        return []
+    starts = []
+    for item in items:
+        if not isinstance(item, dict):
+            return []
+        x = item.get("SectorStartPct")
+        if valid(x) and 0 <= x < 1:
+            starts.append(float(x))
+    starts = sorted(set(starts))
+    if not starts or starts[0] > 0.015 or len(starts) < 2:
+        return []
+    starts[0] = 0.0
+    return starts + [1.0]
+
+
+def crossing(samples, at):
     for a, b in zip(samples, samples[1:]):
-        if a[0] <= fraction <= b[0] and b[0] > a[0]:
-            return a[1] + (fraction - a[0]) * (b[1] - a[1]) / (b[0] - a[0])
+        if a[0] <= at <= b[0] and b[0] > a[0]:
+            return a[1] + (at - a[0]) * (b[1] - a[1]) / (b[0] - a[0])
     return None
 
 
@@ -27,131 +45,152 @@ class PositionComparison:
         self.identity = None
         self.lap = None
         self.samples = []
+        self.pending = None
         self.laps = deque(maxlen=8)
-        self.last_note = ""
+        self.last_note = "Waiting for iRacing sector definitions."
 
     def reset(self):
         self.lap = None
         self.samples = []
+        self.pending = None
 
-    def sample(self, car, track, vals):
-        identity = (car, track, vals.get("SessionNum"))
+    def finalize(self, vals):
+        if self.pending is None:
+            return None
+        p = self.pending
+        clock = vals.get("SessionTime")
+        if not valid(clock) or clock - p["crossed_at"] < 1.0:
+            return None
+        self.pending = None
+        seconds = vals.get("LapLastLapTime")
+        observed = p["observed"]
+        if not valid(seconds) or not 25 <= seconds <= 1800:
+            self.last_note = "Last-lap time unavailable; sector comparison skipped."
+            return None
+        # Detect the known stale-SDK-last-lap issue before associating a lap time.
+        if abs(seconds - observed) > max(1.25, 0.018 * seconds):
+            self.last_note = (
+                "SDK timing doesn't agree with measured lap clock; "
+                "sector comparison skipped to avoid showing the wrong lap."
+            )
+            return None
+        elapsed = [0.0] + [
+            (x - p["first_clock"]) / observed * seconds for x in p["crossings"]
+        ] + [seconds]
+        segments = [round(elapsed[i + 1] - elapsed[i], 3) for i in range(len(elapsed) - 1)]
+        if any(x <= 0 for x in segments):
+            return None
+        report = {
+            "lap": p["lap"],
+            "time": round(seconds, 3),
+            "sector_times": segments,
+            "sector_starts": p["starts"],
+            "approximate": True,
+        }
+        self.laps.append(report)
+        self.last_note = ""
+        return report
+
+    def sample(self, car, track, vals, split_info=None):
+        starts = extract_sectors(split_info)
+        identity = (car, track, vals.get("SessionNum"), tuple(starts))
         if identity != self.identity:
             self.identity = identity
             self.laps.clear()
             self.reset()
-            self.last_note = ""
+            self.last_note = (
+                "Official sector definitions unavailable from SDK."
+                if not starts else "Waiting for two full laps."
+            )
+        # On the new lap, finalize the previous lap only after a short delay.
+        finished = self.finalize(vals)
         lap = vals.get("Lap")
-        if not finite(lap) or lap < 0:
-            return None
+        if not valid(lap) or lap < 0:
+            return finished
         lap = int(lap)
+        clock = vals.get("SessionTime")
+        if not valid(clock):
+            return finished
         if self.lap is None:
             self.lap = lap
-            return None
+            return finished
         if lap != self.lap:
-            previous = self.samples
+            old = self.samples
             old_lap = self.lap
             self.lap = lap
             self.samples = []
-            # First observed lap may begin midlap. The coverage check rejects it.
-            if lap != old_lap + 1 or len(previous) < 40:
-                return None
-            if any(x[4] for x in previous):
-                return None
-            # Boundary transition may contain a 0-1 fraction for the new lap.
-            # Do not use it as the old lap's closing sample.
-            if previous[0][0] > 0.02 or previous[-1][0] < 0.96:
-                self.last_note = "A complete distance trace was not available; comparison skipped."
-                return None
-            if any(b[0] < a[0] for a, b in zip(previous, previous[1:])):
-                self.last_note = "Non-monotonic track position; comparison skipped."
-                return None
-            # SDK last-lap time is the authoritative full-lap duration.
-            duration = vals.get("LapLastLapTime")
-            if not finite(duration) or not (25 <= duration <= 1800):
-                return None
-            # Need credible session clock and realistic cumulative duration.
-            time_values = [x[1] for x in previous]
-            if any(not finite(t) for t in time_values):
-                return None
-            # The start / finish fraction are close but not identical to 0 and 1.
-            # Interpolate internal split crossings and anchor the endpoints to the
-            # authoritative lap time. Reject if recorded split clocks are invalid.
-            splits = [crossing(previous, x) for x in (0.25, 0.5, 0.75)]
-            if any(t is None for t in splits):
-                return None
-            observed = previous[-1][1] - previous[0][1]
-            if observed <= 0 or abs(observed - duration) > max(5.0, duration * 0.10):
-                self.last_note = "Lap clock and distance trace disagree; comparison skipped."
-                return None
-            # Interpolate elapsed positions using available observed trace bounds,
-            # then proportionally scale to SDK's precise full-lap timing.
-            elapsed = [0.0] + [(t - previous[0][1]) / observed * duration for t in splits] + [duration]
-            quarters = [round(elapsed[i + 1] - elapsed[i], 3) for i in range(4)]
-            if any(x <= 0 for x in quarters):
-                return None
-            sector_details = []
-            for i in range(4):
-                part = [x for x in previous if i / 4 <= x[0] < (i + 1) / 4]
-                speeds = [x[2] for x in part if finite(x[2])]
-                brakes = [x[3] for x in part if finite(x[3])]
-                sector_details.append({
-                    "mean_speed_kmh": round(sum(speeds) / len(speeds) * 3.6, 1) if speeds else None,
-                    "braking_pct": round(sum(b > 0.2 for b in brakes) * 100 / len(brakes), 1) if brakes else None,
-                })
-            report = {
+            if not starts or lap != old_lap + 1 or len(old) < 40:
+                return finished
+            if any(x[2] for x in old):
+                self.last_note = "Pit/off-track lap excluded."
+                return finished
+            if old[0][0] > 0.025 or old[-1][0] < 0.97:
+                self.last_note = "Incomplete distance trace; skipped."
+                return finished
+            if any(b[0] < a[0] for a, b in zip(old, old[1:])):
+                self.last_note = "Out-of-order track positions; skipped."
+                return finished
+            observed = clock - old[0][1]
+            if observed < 25 or observed > 1800:
+                return finished
+            crossings = [crossing(old, x) for x in starts[1:-1]]
+            if any(x is None for x in crossings):
+                self.last_note = "Sector crossing unavailable; skipped."
+                return finished
+            self.pending = {
                 "lap": old_lap,
-                "time": round(duration, 3),
-                "quarter_times": quarters,
-                "quarter_details": sector_details,
+                "first_clock": old[0][1],
+                "crossings": crossings,
+                "crossed_at": clock,
+                "observed": observed,
+                "starts": starts,
             }
-            self.laps.append(report)
-            self.last_note = ""
-            return report
-
-        position = vals.get("LapDistPct")
-        session_time = vals.get("SessionTime")
-        if finite(position) and 0 <= position <= 1 and finite(session_time):
+            return finished
+        pct = vals.get("LapDistPct")
+        if valid(pct) and 0 <= pct <= 1:
             self.samples.append((
-                float(position), float(session_time),
-                vals.get("Speed"), vals.get("Brake"),
+                float(pct), float(clock),
                 vals.get("OnPitRoad") is True or vals.get("IsOnTrack") is not True,
             ))
-        return None
+        return finished
 
     def report(self):
+        if not self.laps:
+            return "SECTOR COMPARISON\n" + self.last_note
         if len(self.laps) < 2:
-            return ("Distance comparison: awaiting two fully observed clean laps. "
-                    + (self.last_note or ""))
-        fastest = min(self.laps, key=lambda item: item["time"])
-        current = self.laps[-1]
-        if fastest is current:
-            comparison = list(self.laps)[-2]
-            title = "Latest lap versus previous lap"
-        else:
-            comparison = fastest
-            title = "Latest lap versus best recorded lap"
-        gaps = [round(a - b, 3) for a, b in zip(current["quarter_times"], comparison["quarter_times"])]
+            item = self.laps[-1]
+            return (
+                f"Recorded lap {item['lap']}: {format_lap_time(item['time'])}\n"
+                "Drive another complete lap for sector comparison."
+            )
+        latest = self.laps[-1]
+        best = min(list(self.laps)[:-1], key=lambda x: x["time"])
+        if latest["sector_starts"] != best["sector_starts"]:
+            return "Sector definitions changed; reference comparison unavailable."
         lines = [
-            title,
-            f"Latest: {format_lap_time(current['time'])}  |  Reference: {format_lap_time(comparison['time'])}",
-            "Comparisons are in four equal track-distance ranges (not official sectors).",
+            "OFFICIAL TRACK SECTORS (SDK-defined boundaries)",
+            f"Latest lap {latest['lap']}: {format_lap_time(latest['time'])}",
+            f"Reference lap {best['lap']}: {format_lap_time(best['time'])}",
+        ]
+        gaps = [
+            round(a - b, 3)
+            for a, b in zip(latest["sector_times"], best["sector_times"])
         ]
         for i, gap in enumerate(gaps):
-            s = current["quarter_details"][i]
-            extra = (f" | avg {s['mean_speed_kmh']:.1f} km/h"
-                     if s["mean_speed_kmh"] is not None else "")
-            lines.append(f"  {i * 25}-{(i + 1) * 25}%: {gap:+.3f}s{extra}")
-        worst = max(range(4), key=lambda i: gaps[i])
-        if gaps[worst] > 0.15:
             lines.append(
-                f"Most time lost: {worst * 25}-{(worst + 1) * 25}% of lap. "
-                "Compare braking and corner exit technique in this distance range."
+                f"Sector {i + 1}: {format_lap_time(latest['sector_times'][i])}"
+                f"  |  delta {gap:+.3f}s"
             )
+        worst = max(range(len(gaps)), key=lambda i: gaps[i])
+        if gaps[worst] > 0.15:
+            lines.append(f"Biggest loss: Sector {worst + 1} ({gaps[worst]:+.3f}s).")
         else:
-            lines.append("No distance range stands out as a major time loss.")
+            lines.append("No sector lost more than 0.15s.")
         lines.append(
-            "Caution: split gaps are approximate. This is NOT enough to diagnose "
-            "understeer/oversteer or determine setup versus driver error."
+            "Sector durations are estimated by interpolating recorded session time "
+            "at iRacing's sector boundaries. Validate against the iRacing timing screen."
+        )
+        lines.append(
+            "A slower sector alone does not identify driver error or car setup."
         )
         return "\n".join(lines)
