@@ -400,6 +400,16 @@ class Dashboard:
         self.expected_value = self._reco_value(
             "Test one change at a time. No predicted lap-time gain.")
         self.summary_text = None
+        self.next_setup_button = tk.Button(
+            self.side_reco, text="Next supported suggestion",
+            bg=PURPLE, fg=TEXT, activebackground=PURPLE_LIGHT,
+            activeforeground=TEXT, font=("Segoe UI", 10, "bold"),
+            relief="flat", padx=10, pady=10, cursor="hand2",
+            state="disabled",
+        )
+        self.next_setup_button.pack(fill="x", pady=(18, 0))
+        self.plan_status = self._reco_value(
+            "One experiment at a time. Complete two clean laps after any change.")
 
         self.advisor_frame = tk.Frame(workspace, bg=BG)
         self.advisor_text = tk.Text(
@@ -522,17 +532,18 @@ class Dashboard:
 
     def update_recommendation(self, findings, car, track):
         if not findings:
-            self.goal_value.configure(text="Gather clean laps to identify recurring behavior.")
+            self.goal_value.configure(text="No new supported setup experiment yet.")
             self.changes_value.configure(
-                text="No supported change yet.\n\nRead current garage values on the left.")
+                text="Collect repeatable clean-lap evidence. No change is prescribed.")
         else:
             self.goal_value.configure(
                 text="Review repeatable steering corrections detected by telemetry."
             )
+            f = findings[0]
             self.changes_value.configure(
-                text="\n\n".join(
-                    f"• {f['setting']}\n  Near {f['pct']:.1f}% lap "
-                    f"({f['votes']}/{f['laps']} laps)" for f in findings[:4]))
+                text=f"CURRENT EXPERIMENT\\n{f['setting']}\\n"
+                     f"Near {f['pct']:.1f}% lap ({f['votes']}/{f['laps']} laps)\\n"
+                     "Try only this experiment, then evaluate fresh laps.")
         self.expected_value.configure(
             text="Possible handling improvement, not guaranteed. "
                  "Save baseline, test one change, then compare clean laps."
