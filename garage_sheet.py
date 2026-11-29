@@ -89,7 +89,7 @@ def suggested_rows(setup, findings):
                             row["suggested"] = f"{trial:g}%"
                             row["reason"] = "Provisional +0.1 percentage-point brake bias test; verify garage step."
                             row["provisional"] = True
-                elif wanted == "Rear anti-roll bar" and ("rear" in path and
+                elif wanted == "rear anti-roll bar" and ("rear" in path and
                       any(token in path for token in ("arb", "antiroll", "anti-roll"))):
                     row["suggested"] = "1 available step softer"
                     row["reason"] = "Exact numeric step/ordering not exposed by SDK."
