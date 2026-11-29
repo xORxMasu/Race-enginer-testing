@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency:
-  group: windows-installed-v2-${{ github.ref }}
+  group: windows-installed-v3-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: write
@@ -45,7 +45,7 @@ jobs:
           # create patches against the most recent installed-app release.
           $tags = gh release list --repo "${{ github.repository }}" --limit 20 --json tagName | ConvertFrom-Json
           $previous = $tags | Where-Object {
-            $_.tagName -match '^v0\.(8|9)\.[0-9]+-beta$' -and $_.tagName -ne "v$version"
+            $_.tagName -match '^v0\.8\.[0-9]+-beta$' -and $_.tagName -ne "v$version"
           } | Select-Object -First 1
           if ($previous) {
             $previousTag = $previous.tagName
