@@ -9,7 +9,19 @@ from garage_sheet import flatten_setup
 def setup_signature(setup):
     if not isinstance(setup, dict):
         return None
-    rows = tuple(sorted(("/".join(path), value) for path, value in flatten_setup(setup)))
+    # iRacing updates post-run tire readings and consumables as the garage
+    # opens. Those are observations, not a changed chassis setup. Ignore them.
+    volatile = (
+        "lasthot", "lasttemp", "lastwear", "lastcold",
+        "temperature", "tempcl", "tempcm", "tempcr",
+        "tirewear", "tyrewear", "tread", "fuelused",
+        "fuellap", "fuellevel", "lastlap",
+    )
+    rows = tuple(sorted(
+        ("/".join(path), value)
+        for path, value in flatten_setup(setup)
+        if not any(part in "".join(path).lower() for part in volatile)
+    ))
     return rows or None
 
 
