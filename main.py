@@ -15,9 +15,10 @@ import irsdk
 from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
+from auto_corner import CornerAnalyzer
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.5.2-beta.1"
+VERSION = "0.6.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -88,20 +89,14 @@ diagnostic_text.configure(state="disabled")
 label(setup_tab, "GARAGE / SETUP ENGINEER", 16, "#c084fc").pack(fill="x", pady=(6, 2))
 label(
     setup_tab,
-    "iRacing-style sections. Values and available controls must be verified in the car garage.",
+    "Automatic telemetry-driven suggestions; verify available garage controls.",
     10,
 ).pack(fill="x")
-symptom = tk.StringVar(value="Understeer on corner entry")
-symptom_menu = ttk.Combobox(
-    setup_tab, state="readonly", textvariable=symptom, width=42,
-    values=[
-        "Understeer on corner entry", "Oversteer on corner entry",
-        "Understeer mid-corner", "Oversteer mid-corner",
-        "Oversteer on corner exit", "Poor straight-line speed",
-        "Unstable under braking",
-    ],
-)
-symptom_menu.pack(fill="x", pady=(5, 8))
+label(
+    setup_tab,
+    "Automatic corner diagnostics — no symptom selection needed. Complete clean laps to build evidence.",
+    10, "#c084fc",
+).pack(fill="x", pady=(5, 8))
 
 garage_tabs = ttk.Notebook(setup_tab)
 garage_tabs.pack(fill="both", expand=True)
@@ -144,7 +139,7 @@ advice_pane = tk.Frame(garage_tabs, bg="#141019")
 garage_tabs.add(advice_pane, text="Smart Advisor")
 label(
     advice_pane,
-    "Free built-in guidance. Uses your telemetry summaries and driving feedback; no internet or AI key.",
+    "Automatic corner analysis and setup testing plan. No feedback, downloads or internet needed.",
     10,
 ).pack(fill="x", pady=(7, 4))
 advisor_text = tk.Text(
@@ -161,6 +156,7 @@ last_try = 0
 count = 0
 analyzer = LapAnalyzer()
 position_analyzer = PositionComparison()
+corner_analyzer = CornerAnalyzer()
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -260,7 +256,7 @@ def check_updates():
 ttk.Button(bar, text="Check updates", command=check_updates).pack(side="left", padx=5)
 label(
     app,
-    "Setup engineer pending telemetry validation. No garage adjustments in this beta.",
+    "Automatic corner observations are provisional. No automatic garage adjustments.",
     11,
 ).pack(fill="x", padx=24, pady=20)
 
@@ -301,6 +297,8 @@ def refresh_diagnostics():
         "AUTOMATIC LAP ANALYSIS",
         analyzer.summary(),
         "",
+        corner_analyzer.report(),
+        "",
         "Available telemetry fields: " + str(len(latest.get("available_variables") or [])),
         "Garage setup: " + ("Reported by SDK" if latest.get("setup") is not None else
                              "Not exposed in this session"),
@@ -318,26 +316,23 @@ def refresh_diagnostics():
 
 
 def refresh_setup(*_args):
-    chosen = symptom.get()
     name = latest.get("car") if latest else None
-    answer = recommendation(chosen)
+    current_track = latest.get("track", "Not connected") if latest else "Not connected"
+    findings, _ = corner_analyzer.findings()
     displayed = (
         "CAR: " + verified_car(name) + "\n"
-        "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
-        "DRIVER FEEDBACK: " + chosen + "\n"
-        "SUGGESTED AREA: " + answer["category"] + " / " + answer["setting"] + "\n\n"
-        + answer["advice"] + "\n\n"
-        "TEST PLAN\n1. Save the current iRacing setup.\n"
-        "2. Confirm the suggested control is adjustable in this car.\n"
-        "3. Try only one small change; drive several comparable clean laps.\n"
-        "4. Revert if handling or lap consistency worsens.\n\n"
-        "This is provisional guidance, NOT a confirmed automatic setup diagnosis.\n\n"
-        "TELEMETRY OBSERVATIONS\n" + analyzer.notes() + "\n\n"
-        "SECTOR COMPARISON\n" + position_analyzer.report()
+        "TRACK: " + str(current_track) + "\n\n"
+        + corner_analyzer.plan() + "\n\n"
+        "CROSS-CHECK\n" + analyzer.notes() + "\n\n"
+        "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
+        "Every suggestion requires checking whether the exact control exists "
+        "in this car's iRacing garage. This beta cannot calculate a full "
+        "numerically validated setup sheet or prove understeer/oversteer."
     )
     show_text(setup_text, displayed)
+    prioritized = {(x["area"], x["setting"]) for x in findings}
     for (category, setting), (widget, badge) in garage_fields.items():
-        selected = category == answer["category"] and setting == answer["setting"]
+        selected = (category, setting) in prioritized
         widget.configure(
             bg="#3e2851" if selected else "#21172b",
             fg="#e9b8ff" if selected else "#ede9fe",
@@ -351,33 +346,28 @@ def refresh_setup(*_args):
 
 def refresh_smart_advisor():
     name = latest.get("car") if latest else None
-    result = recommendation(symptom.get())
-    warnings = analyzer.notes()
-    sectors = position_analyzer.report()
     message = (
-        "SMART SETUP ADVISOR — FREE / OFFLINE\n\n"
+        "AUTOMATIC TELEMETRY ADVISOR — FREE / OFFLINE\n\n"
         "CAR: " + verified_car(name) + "\n"
         "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
-        "HANDLING FEEDBACK: " + symptom.get() + "\n"
-        "POSSIBLE AREA: " + result["category"] + " / " + result["setting"] + "\n\n"
-        "WHAT TO TRY\n" + result["advice"] + "\n\n"
-        "DRIVING DATA\n" + warnings + "\n\n"
-        "TRACK COMPARISON\n" + sectors + "\n\n"
-        "TEST METHOD\nSave your current setup; change one verified garage "
-        "setting at a time; compare several clean laps. Revert if the change makes "
-        "things worse. This tool does not automatically prove setup faults or "
-        "change garage settings."
+        + corner_analyzer.report() + "\n\n"
+        + corner_analyzer.plan() + "\n\n"
+        "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
+        "LAP CONSISTENCY\n" + analyzer.summary() + "\n\n"
+        "LIMITATION\nA corner can show different symptoms on different laps. "
+        "The analyzer reports repeatable observed steering activity, not an "
+        "unverified claim of mechanical oversteer or understeer. "
+        "Consider multiple changes as a testing queue, not as one setup to apply."
     )
     show_text(advisor_text, message)
 
 
-ttk.Button(advice_pane, text="Analyze current data", command=refresh_smart_advisor).pack(
+ttk.Button(advice_pane, text="Refresh automatic analysis", command=refresh_smart_advisor).pack(
     anchor="w", pady=(0, 6)
 )
-ttk.Button(engineer_pane, text="Refresh recommendation", command=refresh_setup).pack(
+ttk.Button(engineer_pane, text="Refresh setup plan", command=refresh_setup).pack(
     anchor="w", pady=(3, 5),
 )
-symptom_menu.bind("<<ComboboxSelected>>", lambda *_: (refresh_setup(), refresh_smart_advisor()))
 refresh_setup()
 refresh_smart_advisor()
 refresh_diagnostics()
@@ -423,8 +413,12 @@ def tick():
                 text=f"Throttle {fmt(vals['Throttle'], 100)}%    Brake {fmt(vals['Brake'], 100)}%"
                 f"    Fuel {fmt(vals['FuelLevel'])} L    Lap {vals['Lap']}"
             )
+            corner_completed = corner_analyzer.sample(name, location, vals)
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
+            if corner_completed:
+                refresh_setup()
+                refresh_smart_advisor()
             if completed_position_lap:
                 refresh_setup()
                 refresh_smart_advisor()
@@ -448,6 +442,7 @@ def tick():
         else:
             analyzer.reset()
             position_analyzer.reset()
+            corner_analyzer.reset()
             status.configure(text="Waiting for iRacing...", fg="#c084fc")
             car.configure(text="Car: —")
             track.configure(text="Track: —")
