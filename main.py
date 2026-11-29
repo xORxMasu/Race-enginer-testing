@@ -346,7 +346,10 @@ def tick():
         info.configure(text=f'Local recording: {"ON" if record else "OFF"} | {count} samples • Team sync disabled')
     except Exception as exc:
         status.configure(text="Connection error: " + str(exc), fg="#fca5a5")
-    if not hasattr(tick, "_last_ui") or now - tick._last_ui > 0.5:\n        refresh_diagnostics()\n        tick._last_ui = now\n    app.after(100, tick)
+    if not hasattr(tick, "_last_ui") or now - tick._last_ui > 0.5:
+        refresh_diagnostics()
+        tick._last_ui = now
+    app.after(100, tick)
 
 
 def close():
