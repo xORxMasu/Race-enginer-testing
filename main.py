@@ -13,7 +13,7 @@ from tkinter import messagebox, ttk
 
 import irsdk
 
-VERSION = "0.1.0-beta.1"
+VERSION = "0.2.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 LATEST_RELEASE_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases/latest"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -52,6 +52,53 @@ info = label(app, "Local recording only • Team sync not enabled", 11, "#c084fc
 info.pack(fill="x", padx=24, pady=12)
 bar = tk.Frame(app, bg="#141019")
 bar.pack(fill="x", padx=24)
+
+# Everything below is shown in-app. Exporting a diagnostics file is optional.
+style.configure("TNotebook", background="#141019", borderwidth=0)
+style.configure("TNotebook.Tab", background="#30213e", foreground="#f3e8ff", padding=(22, 10))
+style.map("TNotebook.Tab", background=[("selected", "#7e3fb4")])
+notebook = ttk.Notebook(app)
+notebook.pack(fill="both", expand=True, padx=24, pady=(14, 18))
+diagnostics_tab = tk.Frame(notebook, bg="#141019")
+setup_tab = tk.Frame(notebook, bg="#141019")
+notebook.add(diagnostics_tab, text="Diagnostics")
+notebook.add(setup_tab, text="Setup Changes")
+
+label(diagnostics_tab, "LIVE DIAGNOSTICS", 17, "#c084fc").pack(fill="x", pady=(7, 5))
+diagnostic_text = tk.Text(
+    diagnostics_tab, height=12, wrap="word", bg="#21172b",
+    fg="#ede9fe", insertbackground="white", relief="flat",
+    font=("Consolas", 10), padx=12, pady=10
+)
+diagnostic_text.pack(fill="both", expand=True)
+diagnostic_text.configure(state="disabled")
+label(setup_tab, "SETUP ADJUSTMENT ASSISTANT", 17, "#c084fc").pack(fill="x", pady=(7, 5))
+label(
+    setup_tab,
+    "Select what you feel in the car. These are provisional ideas, not automatic telemetry diagnoses.",
+    10,
+).pack(fill="x", pady=(0, 7))
+symptom = tk.StringVar(value="Understeer on corner entry")
+symptom_menu = ttk.Combobox(
+    setup_tab, state="readonly", textvariable=symptom,
+    values=[
+        "Understeer on corner entry",
+        "Oversteer on corner entry",
+        "Understeer mid-corner",
+        "Oversteer mid-corner",
+        "Oversteer on corner exit",
+        "Poor straight-line speed",
+        "Unstable under braking",
+    ]
+)
+symptom_menu.pack(fill="x", pady=(0, 10))
+setup_text = tk.Text(
+    setup_tab, height=10, wrap="word", bg="#21172b",
+    fg="#ede9fe", insertbackground="white", relief="flat",
+    font=("Segoe UI", 11), padx=12, pady=10
+)
+setup_text.pack(fill="both", expand=True)
+setup_text.configure(state="disabled")
 
 record = False
 session = ""
@@ -139,6 +186,108 @@ label(
 ).pack(fill="x", padx=24, pady=20)
 
 
+def show_text(widget, message):
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget.insert("1.0", message)
+    widget.configure(state="disabled")
+
+
+def refresh_diagnostics():
+    if not latest:
+        show_text(diagnostic_text, "Waiting for live iRacing telemetry.\\n\\n"
+                  "Open a test session to view car, track, sensors and available setup information.\\n"
+                  "No file export is required.")
+        return
+    v = latest.get("telemetry") or {}
+    lines = [
+        "Vehicle: " + str(latest.get("car") or "Unknown"),
+        "Track: " + str(latest.get("track") or "Unknown"),
+        "Car identifier: " + str(latest.get("car_path") or "Unknown"),
+        "",
+        "Speed: " + fmt(v.get("Speed"), 3.6) + " km/h",
+        "RPM: " + fmt(v.get("RPM")),
+        "Gear: " + str(v.get("Gear")),
+        "Throttle: " + fmt(v.get("Throttle"), 100) + "%",
+        "Brake: " + fmt(v.get("Brake"), 100) + "%",
+        "Steering angle: " + fmt(v.get("SteeringWheelAngle")) + " rad",
+        "Yaw rate: " + fmt(v.get("YawRate")) + " rad/s",
+        "Lateral acceleration: " + fmt(v.get("LatAccel")) + " m/s2",
+        "Fuel: " + fmt(v.get("FuelLevel")) + " L",
+        "Lap: " + str(v.get("Lap")),
+        "Lap time (last): " + fmt(v.get("LapLastLapTime")) + " s",
+        "Recorded samples this stint: " + str(count),
+        "",
+        "Available telemetry fields: " + str(len(latest.get("available_variables") or [])),
+        "Garage setup: " + ("Reported by SDK" if latest.get("setup") is not None else
+                             "Not exposed in this session"),
+        "",
+        "Tire and setup values can be unavailable depending on car/session.",
+        "The current beta does not automatically diagnose understeer or oversteer.",
+    ]
+    for corner in ("LF", "RF", "LR", "RR"):
+        temps = [v.get(corner + "tempC" + pos) for pos in ("L", "M", "R")]
+        if any(isinstance(t, (int, float)) for t in temps):
+            lines.append(corner + " tire temperature L/M/R: " +
+                         " / ".join(fmt(t) for t in temps) + " C")
+    show_text(diagnostic_text, "\\n".join(lines))
+
+
+def refresh_setup(*_args):
+    name = latest.get("car", "Not connected") if latest else "Not connected"
+    chosen = symptom.get()
+    suggestions = {
+        "Understeer on corner entry": (
+            "Check brake release and corner-entry speed first. If the car remains tight "
+            "under consistent trail braking, try a small rearward brake-bias adjustment "
+            "only if braking remains stable."
+        ),
+        "Oversteer on corner entry": (
+            "Check abrupt brake release and downshifts first. If the rear remains "
+            "unstable under braking, try a small forward brake-bias adjustment."
+        ),
+        "Understeer mid-corner": (
+            "If the car pushes at a steady throttle, try one softer front anti-roll bar "
+            "setting, if available. Recheck turn-in and exit traction."
+        ),
+        "Oversteer mid-corner": (
+            "If the rear slides at steady throttle, try one softer rear anti-roll bar "
+            "setting, if available. Confirm the issue isn't excessive entry speed."
+        ),
+        "Oversteer on corner exit": (
+            "Check throttle application first. If rear traction is still limited, "
+            "try one softer rear anti-roll bar setting, if available. Differential "
+            "adjustments require testing with this car's specific garage options."
+        ),
+        "Poor straight-line speed": (
+            "Compare gearing, draft, fuel load and exit speed before setup changes. "
+            "If the garage exposes aero settings, test one small drag reduction "
+            "only after checking high-speed stability."
+        ),
+        "Unstable under braking": (
+            "Check lockups, brake pressure and downshifts first. Try a small forward "
+            "brake-bias adjustment if rear instability persists."
+        ),
+    }
+    displayed = (
+        "CURRENT CAR: " + name + "\\n\\n"
+        "FEEDBACK: " + chosen + "\\n\\n"
+        "STARTING RECOMMENDATION\\n" + suggestions.get(chosen, "") + "\\n\\n"
+        "Make one change at a time and compare several clean laps.\\n"
+        "This is driver-feedback guidance, NOT an automated car-specific diagnosis. "
+        "Check which settings actually exist for the VF Commodore or FG Falcon."
+    )
+    show_text(setup_text, displayed)
+
+
+ttk.Button(setup_tab, text="Show suggested change", command=refresh_setup).pack(
+    anchor="w", pady=(8, 0)
+)
+symptom_menu.bind("<<ComboboxSelected>>", refresh_setup)
+refresh_setup()
+refresh_diagnostics()
+
+
 def tick():
     global latest, last_commit, last_try, count
     now = time.monotonic()
@@ -197,7 +346,7 @@ def tick():
         info.configure(text=f'Local recording: {"ON" if record else "OFF"} | {count} samples • Team sync disabled')
     except Exception as exc:
         status.configure(text="Connection error: " + str(exc), fg="#fca5a5")
-    app.after(100, tick)
+    if not hasattr(tick, "_last_ui") or now - tick._last_ui > 0.5:\n        refresh_diagnostics()\n        tick._last_ui = now\n    app.after(100, tick)
 
 
 def close():
