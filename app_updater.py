@@ -260,61 +260,141 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $install = Split-Path -Parent $Target
-$base = Split-Path -Parent $install
-$stage = Join-Path $base "RaceEngineer.staged"
-$backup = Join-Path $base "RaceEngineer.previous"
+$updates = Split-Path -Parent $ManifestFile
+$stage = Join-Path $updates "install-stage"
+$backup = Join-Path $updates "rollback"
+$installedManifest = Join-Path $install "RaceEngineer-manifest.json"
+$updatedFiles = New-Object System.Collections.Generic.List[string]
+$manifestWasChanged = $false
+
+function Copy-WithRetry([string]$source, [string]$destination) {
+    $lastError = $null
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            Copy-Item -LiteralPath $source -Destination $destination -Force -ErrorAction Stop
+            return
+        } catch {
+            $lastError = $_
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    throw ("Could not replace file: " + $destination + " -- " + $lastError.Exception.Message)
+}
+
 try {
-    if ($ParentPid -ne $PID) {
-        try { Wait-Process -Id $ParentPid -Timeout 120 -ErrorAction SilentlyContinue } catch {}
+    try { Wait-Process -Id $ParentPid -Timeout 120 -ErrorAction SilentlyContinue } catch {}
+    if (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
+        throw "Race Engineer is still running. Close all Race Engineer windows and retry."
     }
+
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    if ($Kind -eq "patch") {
-        Copy-Item -Path (Join-Path $install "*") -Destination $stage -Recurse -Force
-    }
+    New-Item -ItemType Directory -Path $backup -Force | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
+
     $manifest = Get-Content -LiteralPath $ManifestFile -Raw | ConvertFrom-Json
+    if ($Kind -ne "patch" -and $Kind -ne "full") { throw "Unknown update mode." }
     $wanted = @{}
-    foreach ($item in $manifest.files.PSObject.Properties) {
-        $name = $item.Name
-        if ($name.StartsWith("/") -or $name.Contains("..") -or $name.Contains(":")) {
+    foreach ($entry in $manifest.files.PSObject.Properties) {
+        $name = [string]$entry.Name
+        if ($name.StartsWith("/") -or $name.StartsWith("\") -or $name.Contains("..") -or $name.Contains(":")) {
             throw "Unsafe manifest path."
         }
-        $wanted[$name.Replace("/", "\")] = $true
-        $file = Join-Path $stage ($name.Replace("/", "\"))
+        $wanted[$name.Replace("/", "\")] = $entry.Value
+    }
+    $changes = if ($Kind -eq "patch") {
+        @($manifest.changed)
+    } else {
+        @($manifest.files.PSObject.Properties | ForEach-Object { $_.Name })
+    }
+
+    # Verify everything before altering existing application files.
+    foreach ($entry in $manifest.files.PSObject.Properties) {
+        $relative = ([string]$entry.Name).Replace("/", "\")
+        $isChanged = @($changes) -contains [string]$entry.Name
+        $file = if ($isChanged) { Join-Path $stage $relative } else { Join-Path $install $relative }
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            throw "Update missing file: $name"
+            throw "Required file unavailable: $relative"
         }
-        $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -ne $item.Value.sha256) {
-            throw "Checksum mismatch after staging: $name"
-        }
-    }
-    foreach ($file in @(Get-ChildItem -LiteralPath $stage -Recurse -File)) {
-        $relative = $file.FullName.Substring($stage.Length + 1)
-        if (-not $wanted.ContainsKey($relative) -and
-            $relative -ne "RaceEngineer-manifest.json" -and
-            $relative -ne "Uninstall.exe") {
-            Remove-Item -LiteralPath $file.FullName -Force
+        $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne [string]$entry.Value.sha256) {
+            throw "Checksum mismatch: $relative"
         }
     }
-    Copy-Item -LiteralPath $ManifestFile -Destination (Join-Path $stage "RaceEngineer-manifest.json") -Force
-    if ($Kind -eq "full" -and (Test-Path -LiteralPath (Join-Path $install "Uninstall.exe"))) {
-        Copy-Item -LiteralPath (Join-Path $install "Uninstall.exe") -Destination $stage -Force
+
+    # Replace individual files in place. Never move the entire install folder.
+    foreach ($name in $changes) {
+        $relative = ([string]$name).Replace("/", "\")
+        if (-not $wanted.ContainsKey($relative)) { throw "Unexpected patch file." }
+        $source = Join-Path $stage $relative
+        $destination = Join-Path $install $relative
+        $old = Join-Path $backup $relative
+        $directory = Split-Path -Parent $destination
+        if (-not (Test-Path -LiteralPath $directory)) {
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        }
+        if (Test-Path -LiteralPath $destination) {
+            $oldDir = Split-Path -Parent $old
+            if (-not (Test-Path -LiteralPath $oldDir)) {
+                New-Item -ItemType Directory -Path $oldDir -Force | Out-Null
+            }
+            Copy-Item -LiteralPath $destination -Destination $old -Force -ErrorAction Stop
+        }
+        $updatedFiles.Add($relative)
+        Copy-WithRetry $source $destination
     }
-    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
-    Move-Item -LiteralPath $install -Destination $backup -ErrorAction Stop
-    try {
-        Move-Item -LiteralPath $stage -Destination $install -ErrorAction Stop
-        Start-Process -FilePath $Target -WorkingDirectory $install
-    } catch {
-        if (Test-Path -LiteralPath $install) { Remove-Item -LiteralPath $install -Recurse -Force }
-        Move-Item -LiteralPath $backup -Destination $install -Force
-        throw
+
+    if (Test-Path -LiteralPath $installedManifest) {
+        Copy-Item -LiteralPath $installedManifest -Destination (Join-Path $backup "RaceEngineer-manifest.json") -Force
     }
+    $manifestWasChanged = $true
+    Copy-WithRetry $ManifestFile $installedManifest
+
+    foreach ($entry in $manifest.files.PSObject.Properties) {
+        $relative = ([string]$entry.Name).Replace("/", "\")
+        $hash = (Get-FileHash -LiteralPath (Join-Path $install $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne [string]$entry.Value.sha256) {
+            throw "Post-install checksum mismatch: $relative"
+        }
+    }
+    Start-Process -FilePath $Target -WorkingDirectory $install -ErrorAction Stop
+    if (Test-Path -LiteralPath $LogFile) { Remove-Item -LiteralPath $LogFile -Force }
 } catch {
-    ("Update failed: " + $_.Exception.Message) | Out-File -LiteralPath $LogFile -Encoding utf8
+    $failure = $_.Exception.Message
+    $rollbackErrors = @()
+    for ($i = $updatedFiles.Count - 1; $i -ge 0; $i--) {
+        $relative = $updatedFiles[$i]
+        $old = Join-Path $backup $relative
+        $destination = Join-Path $install $relative
+        try {
+            if (Test-Path -LiteralPath $old -PathType Leaf) {
+                Copy-WithRetry $old $destination
+            } elseif (Test-Path -LiteralPath $destination) {
+                Remove-Item -LiteralPath $destination -Force
+            }
+        } catch {
+            $rollbackErrors += $relative
+        }
+    }
+    if ($manifestWasChanged) {
+        $previousManifest = Join-Path $backup "RaceEngineer-manifest.json"
+        try {
+            if (Test-Path -LiteralPath $previousManifest) {
+                Copy-WithRetry $previousManifest $installedManifest
+            }
+        } catch {
+            $rollbackErrors += "RaceEngineer-manifest.json"
+        }
+    }
+    $message = "Update failed: " + $failure
+    if ($rollbackErrors.Count -gt 0) {
+        $message += [Environment]::NewLine + "Rollback incomplete: " + ($rollbackErrors -join ", ")
+    } else {
+        $message += [Environment]::NewLine + "Existing application restored."
+    }
+    $message | Out-File -LiteralPath $LogFile -Encoding utf8
 }
 '''
 
@@ -337,6 +417,7 @@ def launch_install(download):
          "Bypass", "-File", str(script), "-ParentPid", str(os.getpid()),
          "-Target", str(target), "-Archive", str(archive), "-ManifestFile",
          str(manifest), "-Kind", download["kind"], "-LogFile", str(log_file)],
+        cwd=str(script_dir),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         close_fds=True,
     )
