@@ -158,6 +158,7 @@ class DynamicsAnalyzer:
             "Shock deflection range is NOT available bump travel or proof of bottoming.",
             "These values can flag areas to investigate, but cannot prove bottoming,",
             "wheelspin, handling balance or an incorrect garage setting.",
+            "Wheel/chassis speed difference is a proxy, not measured tire slip.",
             "A larger adjustment is only an experiment when the car's legal",
             "garage increments, range and direction are verified.",
             "Use repeated matched laps to determine whether a change helped.",
