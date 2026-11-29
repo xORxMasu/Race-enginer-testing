@@ -54,14 +54,14 @@ class UpdateTests(unittest.TestCase):
 
     def test_windows_renamed_download_allowed(self):
         # Windows often saves a second copy as RaceEngineer (1).exe.
-        with patch.object(app_updater.os, "name", "nt"), \\
-             patch.object(app_updater.sys, "frozen", True, create=True), \\
+        with patch.object(app_updater.os, "name", "nt"), \
+             patch.object(app_updater.sys, "frozen", True, create=True), \
              patch.object(app_updater.sys, "executable", "C:/Users/Test/Downloads/RaceEngineer (1).exe"):
             self.assertEqual(app_updater.current_executable().name, "RaceEngineer (1).exe")
 
     def test_non_exe_path_rejected(self):
-        with patch.object(app_updater.os, "name", "nt"), \\
-             patch.object(app_updater.sys, "frozen", True, create=True), \\
+        with patch.object(app_updater.os, "name", "nt"), \
+             patch.object(app_updater.sys, "frozen", True, create=True), \
              patch.object(app_updater.sys, "executable", "C:/Users/Test/Desktop/readme.txt"):
             with self.assertRaises(UpdateError):
                 app_updater.current_executable()
