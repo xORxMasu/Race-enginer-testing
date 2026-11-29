@@ -1,4 +1,8 @@
 import unittest
+import os
+from pathlib import Path
+from unittest.mock import patch
+import app_updater
 from app_updater import (
     version_key, valid_asset, select_update, UpdateError,
     REPO, ASSET_NAME,
@@ -47,6 +51,20 @@ class UpdateTests(unittest.TestCase):
             asset("v0.7.4-beta")["browser_download_url"],
             "sha256:" + "a" * 64, 1_000_000_000, "v0.7.4-beta",
         ))
+
+    def test_windows_renamed_download_allowed(self):
+        # Windows often saves a second copy as RaceEngineer (1).exe.
+        with patch.object(app_updater.os, "name", "nt"), \\
+             patch.object(app_updater.sys, "frozen", True, create=True), \\
+             patch.object(app_updater.sys, "executable", "C:/Users/Test/Downloads/RaceEngineer (1).exe"):
+            self.assertEqual(app_updater.current_executable().name, "RaceEngineer (1).exe")
+
+    def test_non_exe_path_rejected(self):
+        with patch.object(app_updater.os, "name", "nt"), \\
+             patch.object(app_updater.sys, "frozen", True, create=True), \\
+             patch.object(app_updater.sys, "executable", "C:/Users/Test/Desktop/readme.txt"):
+            with self.assertRaises(UpdateError):
+                app_updater.current_executable()
 
     def test_reject_unknown_local_version(self):
         with self.assertRaises(UpdateError):
