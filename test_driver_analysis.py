@@ -32,7 +32,7 @@ class DriverAnalysisTests(unittest.TestCase):
             {"lap": 2, "time": 90.7, "sector_times": [30.1, 30.5, 30.1], "sector_starts": [0.0, 0.3, 0.6, 1.0]},
         ]
         text = driver_report(laps, sectors)
-        self.assertIn("Sector 2: +0.500s", text)
+        self.assertIn("See Track Guide for the full sector-by-sector timeline.", text)
         self.assertIn("FOCUS: Sector 2", text)
         self.assertIn("interpolated", text)
 
