@@ -76,7 +76,8 @@ jobs:
       - name: Smoke test installed Windows executable
         shell: pwsh
         run: |
-          & "release/RaceEngineer-Setup.exe" /S
+          $installer = Start-Process -FilePath (Resolve-Path "release/RaceEngineer-Setup.exe") -ArgumentList "/S" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer failed with code $($installer.ExitCode)" }
           $installed = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer.exe"
           $manifest = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer-manifest.json"
           if (-not (Test-Path $installed)) { throw "Installed RaceEngineer.exe not found" }
@@ -84,8 +85,8 @@ jobs:
           $installedData = Get-Content $manifest -Raw | ConvertFrom-Json
           if ($installedData.version -ne $env:VERSION) { throw "Wrong installed version" }
           $env:RACE_ENGINEER_UI_SMOKE = "1"
-          & $installed
-          if ($LASTEXITCODE -ne 0) { throw "Installed app failed to launch cleanly" }
+          $appProcess = Start-Process -FilePath $installed -Wait -PassThru
+          if ($appProcess.ExitCode -ne 0) { throw "Installed app failed to launch cleanly" }
       - name: Upload installer build artifacts
         uses: actions/upload-artifact@v4
         with:
