@@ -94,6 +94,8 @@ class Dashboard:
         self.mode = "Setup Sheet"
         self.units = tk.StringVar(master=root, value="Metric")
         self.on_units_change = None
+        self.on_setup_mode_change = None
+        self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
         self.side_buttons = {}
         self.sheet_buttons = {}
@@ -345,7 +347,7 @@ class Dashboard:
     def _build_setup(self, parent):
         tabbar = tk.Frame(parent, bg=BG)
         tabbar.pack(fill="x", padx=18, pady=(5, 11))
-        for name in ("Setup Sheet", "Tires", "Aero", "Drivetrain", "Advanced", "Smart Advisor"):
+        for name in ("Setup Sheet", "Tires", "Aero", "Drivetrain", "Advanced", "Smart Advisor", "Car Dynamics"):
             item = tk.Label(
                 tabbar, text=name, font=("Segoe UI", 11, "bold"),
                 bg=SURFACE_2, fg=TEXT, padx=14, pady=10, cursor="hand2",
@@ -355,6 +357,17 @@ class Dashboard:
             item.bind("<Button-1>", lambda _event, v=name: self.show_sheet(v))
             self.sheet_buttons[name] = item
 
+        approach = tk.Frame(parent, bg=BG)
+        approach.pack(fill="x", padx=22, pady=(0, 8))
+        mklabel(approach, "ANALYSIS MODE", 10, MUTED, bold=True).pack(side="left", padx=(0, 12))
+        for option in ("Build Setup", "Fine Tuning"):
+            tk.Radiobutton(
+                approach, text=option, variable=self.setup_approach, value=option,
+                command=self._setup_mode_changed,
+                bg=BG, fg=TEXT, selectcolor=PURPLE, activebackground=BG,
+                activeforeground=TEXT, font=("Segoe UI", 11),
+                indicatoron=True, highlightthickness=0,
+            ).pack(side="left", padx=(0, 20))
         self.setup_sheet_status = mklabel(
             parent, "Current values are taken from iRacing when available.", 10, MUTED)
         self.setup_sheet_status.pack(fill="x", padx=22, pady=(0, 7))
@@ -419,7 +432,33 @@ class Dashboard:
         )
         self.advisor_text.pack(fill="both", expand=True, padx=15, pady=12)
         self.advisor_text.configure(state="disabled")
+        self.dynamics_frame = tk.Frame(workspace, bg=BG)
+        self.dynamics_text = tk.Text(
+            self.dynamics_frame, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
+            padx=16, pady=15, wrap="word", relief="flat",
+        )
+        self.dynamics_text.pack(fill="both", expand=True, padx=10, pady=8)
+        self.dynamics_text.insert("1.0", "Collect on-track shock, wheel and G-force telemetry.")
+        self.dynamics_text.configure(state="disabled")
         self.setup_text = tk.Text(parent)  # Kept for existing engineer output; hidden.
+
+    def _setup_mode_changed(self):
+        if self.on_setup_mode_change:
+            accepted = self.on_setup_mode_change(self.setup_approach.get())
+            if accepted is False:
+                self.setup_approach.set(
+                    "Fine Tuning" if self.setup_approach.get() == "Build Setup"
+                    else "Build Setup"
+                )
+
+    def set_setup_mode_callback(self, callback):
+        self.on_setup_mode_change = callback
+
+    def render_dynamics(self, report):
+        self.dynamics_text.configure(state="normal")
+        self.dynamics_text.delete("1.0", "end")
+        self.dynamics_text.insert("1.0", report)
+        self.dynamics_text.configure(state="disabled")
 
     def _reco_block(self, heading, subtitle):
         tk.Label(
@@ -454,19 +493,21 @@ class Dashboard:
                 bg=PURPLE if key == name else SURFACE_2,
                 highlightbackground=PURPLE_LIGHT if key == name else "#362747",
             )
-        if name == "Smart Advisor":
+        self.advisor_frame.pack_forget()
+        self.dynamics_frame.pack_forget()
+        if name in ("Smart Advisor", "Car Dynamics"):
             self.sheet_container.pack_forget()
             self.side_reco.pack_forget()
-            self.advisor_frame.pack(fill="both", expand=True)
+            target = self.advisor_frame if name == "Smart Advisor" else self.dynamics_frame
+            target.pack(fill="both", expand=True)
         else:
-            self.advisor_frame.pack_forget()
             self.sheet_container.pack(side="left", fill="both", expand=True)
             self.side_reco.pack(side="right", fill="y", padx=(12, 0))
             self.render_sheet(self.setup_data or {})
 
     def render_sheet(self, groups):
         self.setup_data = groups
-        if self.mode == "Smart Advisor":
+        if self.mode in ("Smart Advisor", "Car Dynamics"):
             return
         for child in self.grid_host.winfo_children():
             child.destroy()
