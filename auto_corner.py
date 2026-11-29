@@ -24,6 +24,15 @@ class CornerAnalyzer:
         self.lap = None
         self.samples = []
 
+    def new_setup_baseline(self):
+        """A changed garage setup must not be judged against pre-change laps."""
+        self.recent.clear()
+        self.reset()
+        self.last_note = (
+            "Garage setup changed. Drive two clean laps with this setup "
+            "to build a new analysis baseline."
+        )
+
     def sample(self, car, track, v):
         ident = (str(car), str(track), v.get("SessionNum"))
         if ident != self.identity:
@@ -104,6 +113,11 @@ class CornerAnalyzer:
                  "Review trail braking and downshifts first. If rear instability "
                  "is confirmed by the driver, consider a small forward brake-bias "
                  "test if the garage offers it."),
+                ("mid_corrections", "Repeated steering adjustments at steady mid-corner",
+                 "Front", "Front anti-roll bar",
+                 "Check steering inputs and entry speed first. Repeated mid-corner "
+                 "corrections may warrant a one-setting front bar experiment "
+                 "if this is a supported adjustment; they do not prove understeer."),
             ):
                 votes = sum(1 for c in group if c[field] >= 2)
                 if votes >= 2 and votes >= (len(group) + 1) // 2:
@@ -191,9 +205,9 @@ def detect_corners(samples):
             continue
         # A correction: steering reverses sharply over sequential samples,
         # with appreciable change in magnitude. This is NOT an oversteer label.
-        entry = exit_ = 0
+        entry = exit_ = mid_ = 0
         previous = None
-        for p in points:
+        for index, p in enumerate(points):
             angle = p["steer"]
             if angle is None:
                 continue
@@ -202,11 +216,16 @@ def detect_corners(samples):
                     entry += 1
                 if (p["throttle"] or 0) >= 0.45 and (p["brake"] or 0) < 0.1:
                     exit_ += 1
+                if (0.25 <= index / len(points) <= 0.75 and
+                        (p["brake"] or 0) < 0.1 and
+                        0.08 <= (p["throttle"] or 0) < 0.45):
+                    mid_ += 1
             previous = angle
         result.append({
             "center_pct": sum(p["pct"] for p in points) / len(points),
             "entry_corrections": entry,
             "exit_corrections": exit_,
+            "mid_corrections": mid_,
             "max_lat": max(abs(p["lat"]) for p in points),
             "min_speed": min(p["speed"] for p in points),
         })
