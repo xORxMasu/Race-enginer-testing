@@ -38,21 +38,24 @@ jobs:
         run: |
           $version = python -c "import ast; s=ast.parse(open('main.py',encoding='utf-8').read()); print(next(n.value.value for n in s.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='VERSION' for t in n.targets)))"
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          $tags = gh release list --repo "${{ github.repository }}" --limit 15 --json tagName | ConvertFrom-Json
-          foreach ($entry in $tags) {
-            $tag = $entry.tagName
-            if ($tag -eq "v$version") { continue }
+          # Legacy v0.7.x portable releases have no per-file manifests.
+          # v0.8.0 is the installer baseline; future v0.8.x releases
+          # create patches against the most recent installed-app release.
+          $tags = gh release list --repo "${{ github.repository }}" --limit 20 --json tagName | ConvertFrom-Json
+          $previous = $tags | Where-Object {
+            $_.tagName -match '^v0\\.8\\.[0-9]+-beta$' -and $_.tagName -ne "v$version"
+          } | Select-Object -First 1
+          if ($previous) {
+            $previousTag = $previous.tagName
             $path = Join-Path $env:RUNNER_TEMP "previous-manifest.json"
-            if (Test-Path $path) { Remove-Item $path -Force }
-            gh release download $tag --repo "${{ github.repository }}" --pattern "RaceEngineer-manifest.json" --output $path 2>$null
-            if ($LASTEXITCODE -eq 0 -and (Test-Path $path)) {
-              $old = Get-Content $path -Raw | ConvertFrom-Json
-              if ($old.version -eq $tag.TrimStart('v')) {
-                "PREVIOUS_VERSION=$($old.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
-                "PREVIOUS_MANIFEST=$path" | Out-File -FilePath $env:GITHUB_ENV -Append
-                break
-              }
+            gh release download $previousTag --repo "${{ github.repository }}" --pattern "RaceEngineer-manifest.json" --output $path
+            if ($LASTEXITCODE -ne 0) { throw "Could not read previous installed release manifest" }
+            $old = Get-Content $path -Raw | ConvertFrom-Json
+            if ($old.version -ne $previousTag.TrimStart('v')) {
+              throw "Previous release manifest is invalid"
             }
+            "PREVIOUS_VERSION=$($old.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "PREVIOUS_MANIFEST=$path" | Out-File -FilePath $env:GITHUB_ENV -Append
           }
       - name: Create verified full and delta packages
         shell: pwsh
