@@ -73,6 +73,19 @@ jobs:
           & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$env:VERSION" installer.nsi
           if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed" }
           if (-not (Test-Path "release/RaceEngineer-Setup.exe")) { throw "Missing installer" }
+      - name: Smoke test installed Windows executable
+        shell: pwsh
+        run: |
+          & "release/RaceEngineer-Setup.exe" /S
+          $installed = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer.exe"
+          $manifest = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer-manifest.json"
+          if (-not (Test-Path $installed)) { throw "Installed RaceEngineer.exe not found" }
+          if (-not (Test-Path $manifest)) { throw "Installed update manifest not found" }
+          $installedData = Get-Content $manifest -Raw | ConvertFrom-Json
+          if ($installedData.version -ne $env:VERSION) { throw "Wrong installed version" }
+          $env:RACE_ENGINEER_UI_SMOKE = "1"
+          & $installed
+          if ($LASTEXITCODE -ne 0) { throw "Installed app failed to launch cleanly" }
       - name: Upload installer build artifacts
         uses: actions/upload-artifact@v4
         with:
