@@ -104,14 +104,37 @@ def current_executable():
     return target
 
 
-def installed_version():
+def require_installed_application():
+    """Allow any installer-selected directory, but never update a loose EXE.
+
+    The Windows installer lays down both an uninstaller and a release manifest.
+    A standalone PyInstaller file in Downloads is not an installed application
+    and must never trigger a recursive replacement of its parent folder.
+    """
     target = current_executable()
-    path = target.parent / MANIFEST_ASSET
+    manifest_path = target.parent / MANIFEST_ASSET
+    uninstaller = target.parent / "Uninstall.exe"
+    if not manifest_path.is_file() or not uninstaller.is_file():
+        raise UpdateError(
+            "This copy of Race Engineer is running outside the Windows installation.\\n\\n"
+            f"Running file: {target}\\n\\n"
+            "Open Race Engineer from the Windows Start Menu instead. "
+            "If it is not installed, run RaceEngineer-Setup.exe from the "
+            "official GitHub Releases page once."
+        )
     try:
-        data = json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data.get("version")
+        data = json.loads(manifest_path.read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpdateError("The installed application's update manifest is unreadable.") from exc
+    version = data.get("version") if isinstance(data, dict) else None
+    if version_key(version) is None:
+        raise UpdateError("Installed update manifest contains an invalid version.")
+    return target, version
+
+
+def installed_version():
+    _, version = require_installed_application()
+    return version
 
 
 def _valid_path(name):
@@ -177,7 +200,7 @@ def _fetch_asset(asset, path, progress=None):
 
 
 def download_verified(update, progress=None):
-    target = current_executable()
+    target, _installed = require_installed_application()
     stage = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
     stage.mkdir(parents=True, exist_ok=True)
     # Version is a validated numeric release tag before reaching this function.
@@ -296,9 +319,7 @@ try {
 
 
 def launch_install(download):
-    target = current_executable()
-    if target.parent.name.lower() != "raceengineer":
-        raise UpdateError("Install Race Engineer using its Windows installer first.")
+    target, _ = require_installed_application()
     archive = Path(download["archive"]).resolve()
     manifest = Path(download["manifest"]).resolve()
     stage = Path(download["stage"]).resolve()
