@@ -121,7 +121,7 @@ class Dashboard:
         for text, page, enabled in (
             ("⌂  Dashboard", "Dashboard", True),
             ("◴  Lap Analysis", "Lap Analysis", True),
-            ("▥  Driver Analysis", "Driver Analysis", False),
+            ("▥  Driver Analysis", "Driver Analysis", True),
             ("⚒  Setup Engineer", "Setup Engineer", True),
             ("▱  Track Guide", "Track Guide", False),
             ("♙  Team", "Team", False),
@@ -158,12 +158,13 @@ class Dashboard:
         self.controls = self._metric(session_row, "PEDALS", "—", 13)
 
         self.frames = {}
-        for page in ("Dashboard", "Lap Analysis", "Setup Engineer", "Settings"):
+        for page in ("Dashboard", "Lap Analysis", "Driver Analysis", "Setup Engineer", "Settings"):
             page_frame = tk.Frame(self.content, bg=BG)
             self.frames[page] = page_frame
 
         self._build_setup(self.frames["Setup Engineer"])
         self._build_analysis(self.frames["Lap Analysis"])
+        self._build_driver_analysis(self.frames["Driver Analysis"])
         self._build_home(self.frames["Dashboard"])
         self._build_settings(self.frames["Settings"])
 
@@ -188,6 +189,28 @@ class Dashboard:
         mklabel(parent, "SECTOR COMPARISON", 16, PURPLE_LIGHT, bold=True).pack(
             fill="x", padx=22, pady=(12, 8))
         self.comparison_text = self._text_box(parent)
+
+    def _build_driver_analysis(self, parent):
+        mklabel(parent, "DRIVER ANALYSIS", 19, PURPLE_LIGHT, bold=True).pack(
+            fill="x", padx=22, pady=(16, 8))
+        mklabel(
+            parent,
+            "Driving feedback based on actual clean-lap telemetry, repeatable "
+            "corner patterns and iRacing sector boundaries where available.",
+            11, MUTED, wraplength=850, justify="left"
+        ).pack(fill="x", padx=22, pady=(0, 12))
+        self.driver_text = tk.Text(
+            parent, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
+            wrap="word", relief="flat", padx=20, pady=18,
+            highlightthickness=1, highlightbackground="#362747",
+        )
+        self.driver_text.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+        self.driver_text.insert(
+            "1.0",
+            "Waiting for validated lap data. Drive two clean complete laps "
+            "with iRacing connected."
+        )
+        self.driver_text.configure(state="disabled")
 
     def _build_home(self, parent):
         mklabel(parent, "RACE DASHBOARD", 19, PURPLE_LIGHT, bold=True).pack(
