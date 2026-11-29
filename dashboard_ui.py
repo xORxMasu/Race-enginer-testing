@@ -5,6 +5,7 @@ No placeholder numeric values are presented as actual setup telemetry.
 """
 import re
 import tkinter as tk
+from units import garage_value
 
 BG = "#0d0b12"
 SURFACE = "#16121e"
@@ -90,6 +91,8 @@ class Dashboard:
     def __init__(self, root, version):
         self.root = root
         self.mode = "Setup Sheet"
+        self.units = tk.StringVar(master=root, value="Metric")
+        self.on_units_change = None
         self.setup_data = None
         self.side_buttons = {}
         self.sheet_buttons = {}
@@ -121,7 +124,7 @@ class Dashboard:
             ("⚒  Setup Engineer", "Setup Engineer", True),
             ("▱  Track Guide", "Track Guide", False),
             ("♙  Team", "Team", False),
-            ("⚙  Settings", "Settings", False),
+            ("⚙  Settings", "Settings", True),
         ):
             fg = TEXT if enabled else "#635b6d"
             item = tk.Label(
@@ -154,13 +157,14 @@ class Dashboard:
         self.controls = self._metric(session_row, "PEDALS", "—", 13)
 
         self.frames = {}
-        for page in ("Dashboard", "Lap Analysis", "Setup Engineer"):
+        for page in ("Dashboard", "Lap Analysis", "Setup Engineer", "Settings"):
             page_frame = tk.Frame(self.content, bg=BG)
             self.frames[page] = page_frame
 
         self._build_setup(self.frames["Setup Engineer"])
         self._build_analysis(self.frames["Lap Analysis"])
         self._build_home(self.frames["Dashboard"])
+        self._build_settings(self.frames["Settings"])
 
         self.info = mklabel(self.content, "Local telemetry only • No team sync", 9, MUTED)
         self.info.pack(side="bottom", fill="x", padx=22, pady=(0, 6))
@@ -192,6 +196,46 @@ class Dashboard:
             "are accessible from the sidebar.", 12, MUTED, wraplength=790,
             justify="left",
         ).pack(fill="x", padx=22)
+
+    def _build_settings(self, parent):
+        mklabel(parent, "SETTINGS", 19, PURPLE_LIGHT, bold=True).pack(
+            fill="x", padx=22, pady=(18, 16))
+        mklabel(parent, "DISPLAY UNITS", 14, TEXT, bold=True).pack(
+            fill="x", padx=22, pady=(6, 8))
+        mklabel(
+            parent,
+            "Choose the units shown in telemetry and the garage sheet. "
+            "This does not change iRacing's settings or recorded source data.",
+            11, MUTED, wraplength=780, justify="left",
+        ).pack(fill="x", padx=22, pady=(0, 12))
+        for value, title in (
+            ("US", "US / Imperial — mph, °F, psi, inches, pounds, US gallons"),
+            ("Metric", "Metric — km/h, °C, kPa, millimeters, kilograms, liters"),
+        ):
+            tk.Radiobutton(
+                parent, text=title, variable=self.units, value=value,
+                command=self._units_changed,
+                bg=SURFACE_2, fg=TEXT, selectcolor=PURPLE,
+                activebackground=SURFACE_2, activeforeground=TEXT,
+                font=("Segoe UI", 12), anchor="w", padx=15, pady=12,
+                highlightthickness=0, indicatoron=True,
+            ).pack(fill="x", padx=22, pady=5)
+        mklabel(
+            parent,
+            "Where the iRacing garage reports an unknown unit, "
+            "Race Engineer leaves the value unchanged to avoid guessing.",
+            10, MUTED, wraplength=780, justify="left",
+        ).pack(fill="x", padx=22, pady=18)
+
+    def _units_changed(self):
+        if self.on_units_change:
+            self.on_units_change(self.units.get())
+        self.render_sheet(self.setup_data or {})
+
+    def configure_units(self, selected, on_change):
+        self.units.set("US" if selected == "US" else "Metric")
+        self.on_units_change = on_change
+        self.render_sheet(self.setup_data or {})
 
     def _text_box(self, parent):
         text = tk.Text(
@@ -365,8 +409,8 @@ class Dashboard:
         row = tk.Frame(card, bg=bg)
         row.pack(fill="x", padx=5, pady=1)
         name = str(item["label"])
-        current = str(item["current"])
-        suggested = str(item["suggested"])
+        current = garage_value(item["current"], self.units.get())
+        suggested = garage_value(item["suggested"], self.units.get())
         mklabel(row, name, 9, TEXT, bg=bg, width=17,
                 anchor="w").pack(side="left", padx=(4, 2))
         mklabel(row, current, 9, "#e6d8f1", bg=bg, width=12,
