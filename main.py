@@ -25,7 +25,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.5-beta"
+VERSION = "0.7.6-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -250,6 +250,25 @@ def check_updates():
         app.after(0, lambda result=update: checked(result))
 
     threading.Thread(target=check_worker, daemon=True).start()
+
+
+def show_install_failure_if_any():
+    """Show a previously logged error from the detached installer."""
+    error_path = ROOT / "updates" / "RaceEngineer-update-error.txt"
+    if not error_path.is_file():
+        return
+    try:
+        error_message = error_path.read_text(encoding="utf-8-sig")
+        error_path.unlink(missing_ok=True)
+    except OSError:
+        return
+    if error_message.strip():
+        messagebox.showwarning(
+            "Previous Race Engineer update failed",
+            error_message.strip() + "\\n\\n"
+            "Your previous executable should have been restored. "
+            "For a manual update, download the newest release from GitHub."
+        )
 
 
 updater_button = ttk.Button(bar, text="Update Race Engineer", command=check_updates)
@@ -537,4 +556,6 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             close()
     app.after(700, _ui_smoke)
 tick()
+if os.environ.get("RACE_ENGINEER_UI_SMOKE") != "1":
+    app.after(900, show_install_failure_if_any)
 app.mainloop()
