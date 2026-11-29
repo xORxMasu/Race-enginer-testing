@@ -25,7 +25,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.8.1-beta"
+VERSION = "0.8.2-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -37,7 +37,7 @@ db.commit()
 ir = irsdk.IRSDK()
 
 app = tk.Tk()
-app.title("Race Engineer | " + VERSION)
+app.title("Race Engineer | " + VERSION + " | Update test")
 app.geometry("1440x860")
 app.minsize(1050, 680)
 app.configure(bg="#141019")
