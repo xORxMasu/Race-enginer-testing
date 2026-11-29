@@ -81,6 +81,33 @@ class GarageSheetTests(unittest.TestCase):
         self.assertEqual(len(proposed), 1)
         self.assertEqual(proposed[0]["suggested"], "Check softer option")
 
+    def test_build_setup_uses_larger_provisional_trial_only_with_repeated_evidence(self):
+        strong = [{
+            "setting": "Rear anti-roll bar", "signal": "Repeated steering corrections on throttle",
+            "votes": 3, "laps": 3,
+        }]
+        build = suggested_rows(SAMPLE, strong, mode="Build Setup")
+        fine = suggested_rows(SAMPLE, strong, mode="Fine Tuning")
+        build_row = next(r for rows in build.values() for r in rows if r["reason"])
+        fine_row = next(r for rows in fine.values() for r in rows if r["reason"])
+        self.assertEqual(build_row["suggested"], "2")
+        self.assertEqual(fine_row["suggested"], "3")
+        self.assertIn("verify legal steps", build_row["reason"])
+        weak = suggested_rows(SAMPLE, [{"setting": "Rear anti-roll bar"}],
+                              mode="Build Setup")
+        weak_row = next(r for rows in weak.values() for r in rows if r["reason"])
+        self.assertEqual(weak_row["suggested"], "3")
+
+    def test_build_bias_candidate_requires_repeatability(self):
+        finding = [{"setting": "Brake bias", "signal": "Corrections during braking",
+                    "votes": 4, "laps": 4}]
+        build = suggested_rows(SAMPLE, finding, mode="Build Setup")
+        fine = suggested_rows(SAMPLE, finding, mode="Fine Tuning")
+        build_row = next(r for rows in build.values() for r in rows if r["reason"])
+        fine_row = next(r for rows in fine.values() for r in rows if r["reason"])
+        self.assertEqual(build_row["suggested"], "56.3%")
+        self.assertEqual(fine_row["suggested"], "56.1%")
+
     def test_without_findings_shows_same_current_and_suggested(self):
         groups = suggested_rows(SAMPLE, [])
         for rows in groups.values():
