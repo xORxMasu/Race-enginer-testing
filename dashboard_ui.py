@@ -261,7 +261,7 @@ class Dashboard:
             "Test one change at a time. No predicted lap-time gain.")
         self.summary_text = None
 
-        self.advisor_frame = tk.Frame(parent, bg=BG)
+        self.advisor_frame = tk.Frame(workspace, bg=BG)
         self.advisor_text = tk.Text(
             self.advisor_frame, bg=SURFACE, fg=TEXT,
             wrap="word", font=("Segoe UI", 11), padx=15, pady=15,
