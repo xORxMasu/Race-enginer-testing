@@ -17,6 +17,7 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
+from driver_analysis import driver_report
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
@@ -25,7 +26,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.8.3-beta"
+VERSION = "0.8.4-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -67,6 +68,7 @@ diagnostic_text = ui.diagnostic_text
 comparison_text = ui.comparison_text
 setup_text = ui.setup_text
 advisor_text = ui.advisor_text
+driver_text = ui.driver_text
 setup_sheet_status = ui.setup_sheet_status
 garage_sheet_identity = None
 
@@ -391,6 +393,18 @@ def refresh_setup(*_args):
     show_text(setup_text, "\n".join(notes))
 
 
+def refresh_driver_analysis():
+    findings, _ = corner_analyzer.findings()
+    report = driver_report(
+        analyzer.recent,
+        position_analyzer.laps,
+        findings,
+        car=latest.get("car") if latest else None,
+        track=latest.get("track") if latest else None,
+    )
+    show_text(driver_text, report)
+
+
 def refresh_smart_advisor():
     name = latest.get("car") if latest else None
     message = (
@@ -412,10 +426,11 @@ def refresh_smart_advisor():
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
-    refresh_setup(), refresh_smart_advisor()
+    refresh_setup(), refresh_smart_advisor(), refresh_driver_analysis()
 )).pack(side="left", padx=5)
 refresh_setup()
 refresh_smart_advisor()
+refresh_driver_analysis()
 refresh_diagnostics()
 
 
@@ -498,9 +513,11 @@ def tick():
             if corner_completed:
                 refresh_setup()
                 refresh_smart_advisor()
+                refresh_driver_analysis()
             if completed_position_lap:
                 refresh_setup()
                 refresh_smart_advisor()
+                refresh_driver_analysis()
             if completed_lap:
                 db.execute(
                     "INSERT INTO laps VALUES (?, ?, ?, ?)",
@@ -509,6 +526,7 @@ def tick():
                 db.commit()
                 refresh_setup()
                 refresh_smart_advisor()
+                refresh_driver_analysis()
             if record and vals["IsOnTrack"]:
                 db.execute(
                     "INSERT INTO samples VALUES (?, ?, ?)",
@@ -556,6 +574,8 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             ui._units_changed()
             ui.units.set("Metric")
             ui._units_changed()
+            ui.show_page("Driver Analysis")
+            refresh_driver_analysis()
             ui.show_page("Lap Analysis")
             ui.show_page("Setup Engineer")
             ui.show_sheet("Tires")
