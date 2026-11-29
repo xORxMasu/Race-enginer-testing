@@ -70,7 +70,7 @@ class PositionComparison:
         # Detect the known stale-SDK-last-lap issue before associating a lap time.
         if abs(seconds - observed) > max(1.25, 0.018 * seconds):
             self.last_note = (
-                "SDK timing doesn't agree with measured lap clock; "
+                "SDK timing disagrees with measured lap clock; "
                 "sector comparison skipped to avoid showing the wrong lap."
             )
             return None
