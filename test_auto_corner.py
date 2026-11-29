@@ -58,6 +58,28 @@ class CornerTests(unittest.TestCase):
         drive(a, 1, 0)
         self.assertFalse(a.findings()[0])
 
+    def test_midcorner_corrections_can_flag_front_arb_review(self):
+        analyzer = CornerAnalyzer()
+        for lap in (1, 2):
+            base = (lap - 1) * 20
+            for i in range(200):
+                vals = sample(lap, i, base)
+                vals["Throttle"] = 0.3
+                analyzer.sample("Holden VF Commodore", "Test Track", vals)
+            analyzer.sample("Holden VF Commodore", "Test Track",
+                            sample(lap + 1, 0, base + 20))
+        findings, _ = analyzer.findings()
+        self.assertTrue(any(f["setting"] == "Front anti-roll bar" for f in findings))
+
+    def test_new_setup_baseline_clears_previous_findings(self):
+        analyzer = CornerAnalyzer()
+        drive(analyzer, 1, 0)
+        drive(analyzer, 2, 20)
+        self.assertTrue(analyzer.findings()[0])
+        analyzer.new_setup_baseline()
+        self.assertFalse(analyzer.findings()[0])
+        self.assertIn("setup", analyzer.last_note.lower())
+
     def test_pit_lap_rejected(self):
         a = CornerAnalyzer()
         drive(a, 1, 0, pit_sample=130)
