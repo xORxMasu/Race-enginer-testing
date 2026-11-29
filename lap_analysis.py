@@ -100,7 +100,7 @@ class LapAnalyzer:
             "throttle": number(vals.get("Throttle")),
             "lat": number(vals.get("LatAccel")),
         })
-        return None
+        return finalized
 
     def _summarize(self, lap, seconds, samples):
         speeds = [x["speed"] for x in samples if x["speed"] is not None]
