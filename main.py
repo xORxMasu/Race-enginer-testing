@@ -19,7 +19,7 @@ from auto_corner import CornerAnalyzer
 from garage_sheet import TABS, suggested_rows, summarize_sheet
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.0-beta.1"
+VERSION = "0.7.0-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -32,11 +32,14 @@ ir = irsdk.IRSDK()
 
 app = tk.Tk()
 app.title("Race Engineer | " + VERSION)
-app.geometry("920x620")
+app.geometry("1440x860")
+app.minsize(1050, 680)
 app.configure(bg="#141019")
 style = ttk.Style()
 style.theme_use("clam")
 style.configure("TButton", background="#63349a", foreground="white", padding=9)
+style.configure("TNotebook", background="#100d16", borderwidth=0)
+style.configure("TNotebook.Tab", background="#30213e", foreground="#f3e8ff", padding=(16, 9))
 style.map("TButton", background=[("active", "#8951c4")])
 
 
@@ -100,8 +103,29 @@ setup_sheet_status = label(
 )
 setup_sheet_status.pack(fill="x", pady=(4, 8))
 
-garage_tabs = ttk.Notebook(setup_tab)
-garage_tabs.pack(fill="both", expand=True)
+garage_workspace = tk.Frame(setup_tab, bg="#141019")
+garage_workspace.pack(fill="both", expand=True)
+garage_tabs = ttk.Notebook(garage_workspace)
+garage_tabs.pack(side="left", fill="both", expand=True)
+recommendation_panel = tk.Frame(
+    garage_workspace, bg="#21172b", width=305, highlightbackground="#813cc4",
+    highlightthickness=1,
+)
+recommendation_panel.pack(side="right", fill="y", padx=(12, 0))
+recommendation_panel.pack_propagate(False)
+tk.Label(
+    recommendation_panel, text="SETUP RECOMMENDATION",
+    bg="#482062", fg="white", anchor="w",
+    font=("Segoe UI", 11, "bold"), padx=12, pady=12,
+).pack(fill="x")
+summary_text = tk.Text(
+    recommendation_panel, wrap="word", bg="#21172b", fg="#e9e0f4",
+    insertbackground="white", font=("Segoe UI", 10), padx=12,
+    pady=12, relief="flat", width=30,
+)
+summary_text.pack(fill="both", expand=True)
+summary_text.configure(state="disabled")
+
 
 # Garage-style sheet with section bars and side-by-side actual/proposed values.
 garage_pages = {}
@@ -371,14 +395,14 @@ def refresh_garage_sheet(force=False):
             proposed = item["suggested"] != item["current"]
             line = tk.Frame(parent, bg="#281f2e" if proposed else "#1e1924")
             line.pack(fill="x", pady=1)
-            widths = (33, 23, 27)
+            widths = (27, 17, 22)
             values = (item["label"], item["current"], item["suggested"])
             for j, value in enumerate(values):
                 tk.Label(
                     line, text=value,
                     font=("Segoe UI", 10, "bold" if j == 2 and proposed else "normal"),
                     bg="#281f2e" if proposed else "#1e1924",
-                    fg=("#f5d0fe" if proposed and j == 2 else "#e8dff0"),
+                    fg=("#86efac" if proposed and j == 2 else "#e8dff0"),
                     anchor="w", justify="left", width=widths[j],
                     wraplength=(240 if j == 0 else 200), padx=7, pady=4,
                 ).pack(side="left", fill="x", expand=(j == 0))
@@ -425,6 +449,27 @@ def refresh_setup(*_args):
         "Not all garage adjustments have a known legal numerical increment.",
     ])
     show_text(setup_text, "\n".join(lines))
+    summary = [
+        "LATEST ANALYSIS", "",
+        f"Car: {verified_car(name)}",
+        f"Track: {current_track}", "",
+        "KEY CHANGES", "",
+    ]
+    if findings:
+        for finding in findings[:4]:
+            summary.append(
+                f"• {finding['setting']}\n"
+                f"  Near {finding['pct']:.1f}% lap; seen {finding['votes']}/{finding['laps']} laps\n"
+            )
+    else:
+        summary.append("No verified changes yet.\nDrive at least two full clean laps.")
+    summary.extend([
+        "", "NEXT STEP", "",
+        "Check the Current → Suggested values on the left.",
+        "", "Test one proposed change at a time and compare clean laps.",
+        "", "The app never edits the iRacing garage automatically.",
+    ])
+    show_text(summary_text, "\n".join(summary))
     refresh_garage_sheet()
 
 
