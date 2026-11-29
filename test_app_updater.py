@@ -91,7 +91,7 @@ class UpdateTests(unittest.TestCase):
         script = app_updater._INSTALL_SCRIPT
         self.assertIn("Copy-WithRetry", script)
         self.assertIn("$updatedFiles", script)
-        self.assertIn("Get-FileHash", script)
+        self.assertIn("Get-FileDigest", script)
         self.assertIn("rollback", script.lower())
         self.assertNotIn("Move-Item -LiteralPath $install", script)
         self.assertNotIn("Remove-Item -LiteralPath $install", script)
