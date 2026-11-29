@@ -184,10 +184,10 @@ class Dashboard:
         return value_label
 
     def _build_analysis(self, parent):
-        mklabel(parent, "LIVE DIAGNOSTICS", 19, PURPLE_LIGHT, bold=True).pack(
+        mklabel(parent, "CLEAN LAP HISTORY", 19, PURPLE_LIGHT, bold=True).pack(
             fill="x", padx=22, pady=(10, 8))
         self.diagnostic_text = self._text_box(parent)
-        mklabel(parent, "SECTOR COMPARISON", 16, PURPLE_LIGHT, bold=True).pack(
+        mklabel(parent, "SECTOR SPLITS & LAP DELTAS", 16, PURPLE_LIGHT, bold=True).pack(
             fill="x", padx=22, pady=(12, 8))
         self.comparison_text = self._text_box(parent)
 
@@ -541,8 +541,8 @@ class Dashboard:
             )
             f = findings[0]
             self.changes_value.configure(
-                text=f"CURRENT EXPERIMENT\\n{f['setting']}\\n"
-                     f"Near {f['pct']:.1f}% lap ({f['votes']}/{f['laps']} laps)\\n"
+                text=f"CURRENT EXPERIMENT\n{f['setting']}\n"
+                     f"Near {f['pct']:.1f}% lap ({f['votes']}/{f['laps']} laps)\n"
                      "Try only this experiment, then evaluate fresh laps.")
         self.expected_value.configure(
             text="Possible handling improvement, not guaranteed. "
