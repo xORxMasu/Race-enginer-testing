@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 
 from app_updater import _INSTALL_SCRIPT
@@ -22,7 +23,7 @@ def run():
     if os.name != "nt":
         print("Windows installer smoke test skipped on non-Windows")
         return
-    with tempfile.TemporaryDirectory(prefix="re-updater-smoke-") as temp:
+    with tempfile.TemporaryDirectory(prefix="re-updater-smoke-", ignore_cleanup_errors=True) as temp:
         root = Path(temp)
         install = root / "Programs" / "RaceEngineer"
         updates = root / "updates"
@@ -76,6 +77,7 @@ def run():
         assert json.loads((install / "RaceEngineer-manifest.json").read_text("utf-8"))["version"] == "0.8.6-beta"
         assert (updates / "rollback" / "RaceEngineer.exe").read_bytes() == old_exe
         print("PowerShell patch smoke succeeded: EXE + data updated in place; rollback retained")
+        time.sleep(2)  # Windows can retain a launched EXE handle briefly.
 
 
 if __name__ == "__main__":
