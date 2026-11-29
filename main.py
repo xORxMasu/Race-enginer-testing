@@ -8,6 +8,7 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import webbrowser
+import threading
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -15,8 +16,10 @@ import irsdk
 from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
+from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
+from local_ai import local_ai_explanation
 
-VERSION = "0.4.1-beta.1"
+VERSION = "0.5.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -84,33 +87,83 @@ diagnostic_text = tk.Text(
 )
 diagnostic_text.pack(fill="both", expand=True)
 diagnostic_text.configure(state="disabled")
-label(setup_tab, "SETUP ADJUSTMENT ASSISTANT", 17, "#c084fc").pack(fill="x", pady=(7, 5))
+label(setup_tab, "GARAGE / SETUP ENGINEER", 16, "#c084fc").pack(fill="x", pady=(6, 2))
 label(
     setup_tab,
-    "Select what you feel in the car. These are provisional ideas, not automatic telemetry diagnoses.",
+    "iRacing-style sections. Values and available controls must be verified in the car garage.",
     10,
-).pack(fill="x", pady=(0, 7))
+).pack(fill="x")
 symptom = tk.StringVar(value="Understeer on corner entry")
 symptom_menu = ttk.Combobox(
-    setup_tab, state="readonly", textvariable=symptom,
+    setup_tab, state="readonly", textvariable=symptom, width=42,
     values=[
-        "Understeer on corner entry",
-        "Oversteer on corner entry",
-        "Understeer mid-corner",
-        "Oversteer mid-corner",
-        "Oversteer on corner exit",
-        "Poor straight-line speed",
+        "Understeer on corner entry", "Oversteer on corner entry",
+        "Understeer mid-corner", "Oversteer mid-corner",
+        "Oversteer on corner exit", "Poor straight-line speed",
         "Unstable under braking",
-    ]
+    ],
 )
-symptom_menu.pack(fill="x", pady=(0, 10))
+symptom_menu.pack(fill="x", pady=(5, 8))
+
+garage_tabs = ttk.Notebook(setup_tab)
+garage_tabs.pack(fill="both", expand=True)
+garage_fields = {}
+for section, settings in CATEGORIES.items():
+    pane = tk.Frame(garage_tabs, bg="#141019")
+    garage_tabs.add(pane, text=section)
+    label(pane, section.upper() + " GARAGE", 13, "#c084fc").pack(fill="x", pady=(8, 4))
+    label(
+        pane, "Suggested adjustment area is highlighted below. These are categories, "
+        "not confirmed adjustable controls for this car.", 9,
+    ).pack(fill="x")
+    section_list = tk.Frame(pane, bg="#141019")
+    section_list.pack(fill="x", pady=6)
+    for setting in settings:
+        row = tk.Frame(section_list, bg="#21172b")
+        row.pack(fill="x", pady=2)
+        name_widget = tk.Label(
+            row, text=setting, font=("Segoe UI", 10), bg="#21172b",
+            fg="#ede9fe", anchor="w", padx=12, pady=5,
+        )
+        name_widget.pack(side="left", fill="x", expand=True)
+        status_widget = tk.Label(
+            row, text="Verify in garage", font=("Segoe UI", 9),
+            bg="#21172b", fg="#a9a1b5", padx=10,
+        )
+        status_widget.pack(side="right")
+        garage_fields[(section, setting)] = (name_widget, status_widget)
+
+engineer_pane = tk.Frame(garage_tabs, bg="#141019")
+garage_tabs.add(engineer_pane, text="Engineer")
 setup_text = tk.Text(
-    setup_tab, height=10, wrap="word", bg="#21172b",
+    engineer_pane, height=10, wrap="word", bg="#21172b",
     fg="#ede9fe", insertbackground="white", relief="flat",
-    font=("Segoe UI", 11), padx=12, pady=10
+    font=("Segoe UI", 10), padx=12, pady=10,
 )
-setup_text.pack(fill="both", expand=True)
-setup_text.configure(state="disabled")
+setup_text.pack(fill="both", expand=True, pady=(7, 3))
+
+ai_pane = tk.Frame(garage_tabs, bg="#141019")
+garage_tabs.add(ai_pane, text="Local AI")
+label(
+    ai_pane,
+    "Optional: requires Ollama running on this PC and a downloaded local model.",
+    10,
+).pack(fill="x", pady=(8, 5))
+ai_controls = tk.Frame(ai_pane, bg="#141019")
+ai_controls.pack(fill="x")
+label(ai_controls, "Model: ", 10).pack(side="left")
+ai_model = tk.StringVar(value="llama3.2")
+ttk.Entry(ai_controls, textvariable=ai_model, width=21).pack(side="left", padx=5)
+ai_output = tk.Text(
+    ai_pane, height=9, wrap="word", bg="#21172b", fg="#ede9fe",
+    relief="flat", font=("Segoe UI", 10), padx=12, pady=10,
+)
+ai_output.pack(fill="both", expand=True, pady=(7, 5))
+ai_output.insert(
+    "1.0", "Local AI is optional and not active until you click Ask Local AI. "
+    "It can explain setup experiments but cannot directly change iRacing garage settings."
+)
+ai_output.configure(state="disabled")
 
 record = False
 session = ""
@@ -277,56 +330,73 @@ def refresh_diagnostics():
 
 
 def refresh_setup(*_args):
-    name = latest.get("car", "Not connected") if latest else "Not connected"
     chosen = symptom.get()
-    suggestions = {
-        "Understeer on corner entry": (
-            "Check brake release and corner-entry speed first. If the car remains tight "
-            "under consistent trail braking, try a small rearward brake-bias adjustment "
-            "only if braking remains stable."
-        ),
-        "Oversteer on corner entry": (
-            "Check abrupt brake release and downshifts first. If the rear remains "
-            "unstable under braking, try a small forward brake-bias adjustment."
-        ),
-        "Understeer mid-corner": (
-            "If the car pushes at a steady throttle, try one softer front anti-roll bar "
-            "setting, if available. Recheck turn-in and exit traction."
-        ),
-        "Oversteer mid-corner": (
-            "If the rear slides at steady throttle, try one softer rear anti-roll bar "
-            "setting, if available. Confirm the issue isn't excessive entry speed."
-        ),
-        "Oversteer on corner exit": (
-            "Check throttle application first. If rear traction is still limited, "
-            "try one softer rear anti-roll bar setting, if available. Differential "
-            "adjustments require testing with this car's specific garage options."
-        ),
-        "Poor straight-line speed": (
-            "Compare gearing, draft, fuel load and exit speed before setup changes. "
-            "If the garage exposes aero settings, test one small drag reduction "
-            "only after checking high-speed stability."
-        ),
-        "Unstable under braking": (
-            "Check lockups, brake pressure and downshifts first. Try a small forward "
-            "brake-bias adjustment if rear instability persists."
-        ),
-    }
+    name = latest.get("car") if latest else None
+    answer = recommendation(chosen)
     displayed = (
-        "CURRENT CAR: " + name + "\n\n"
-        "FEEDBACK: " + chosen + "\n\n"
-        "STARTING RECOMMENDATION\n" + suggestions.get(chosen, "") + "\n\n"
-        "Make one change at a time and compare several clean laps.\n"
-        "This is driver-feedback guidance, NOT an automated car-specific diagnosis. "
-        "Check which settings actually exist for the VF Commodore or FG Falcon."
+        "CAR: " + verified_car(name) + "\n"
+        "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
+        "DRIVER FEEDBACK: " + chosen + "\n"
+        "SUGGESTED AREA: " + answer["category"] + " / " + answer["setting"] + "\n\n"
+        + answer["advice"] + "\n\n"
+        "TEST PLAN\n1. Save the current iRacing setup.\n"
+        "2. Confirm the suggested control is adjustable in this car.\n"
+        "3. Try only one small change; drive several comparable clean laps.\n"
+        "4. Revert if handling or lap consistency worsens.\n\n"
+        "This is provisional guidance, NOT a confirmed automatic setup diagnosis.\n\n"
+        "TELEMETRY OBSERVATIONS\n" + analyzer.notes() + "\n\n"
+        "SECTOR COMPARISON\n" + position_analyzer.report()
     )
-    displayed += "\n\nAUTOMATIC TELEMETRY OBSERVATIONS\n" + analyzer.notes()
-    displayed += "\n\nTRACK-POSITION COMPARISON\n" + position_analyzer.report()
     show_text(setup_text, displayed)
+    for (category, setting), (widget, badge) in garage_fields.items():
+        selected = category == answer["category"] and setting == answer["setting"]
+        widget.configure(
+            bg="#3e2851" if selected else "#21172b",
+            fg="#e9b8ff" if selected else "#ede9fe",
+        )
+        badge.configure(
+            text="Review / verify" if selected else "Verify in garage",
+            bg="#3e2851" if selected else "#21172b",
+            fg="#e9b8ff" if selected else "#a9a1b5",
+        )
 
 
-ttk.Button(setup_tab, text="Show suggested change", command=refresh_setup).pack(
-    anchor="w", pady=(8, 0)
+def ask_local_ai():
+    if ai_button.instate(["disabled"]):
+        return
+    name = latest.get("car") if latest else None
+    if verified_car(name) == "Unknown or unverified car":
+        messagebox.showinfo(
+            "Race Engineer AI",
+            "Connect to iRacing with the Holden VF Commodore or Ford FG Falcon before asking AI.",
+        )
+        return
+    context = snapshot(
+        name, latest.get("track"), symptom.get(),
+        analyzer.summary(), position_analyzer.report(),
+    )
+    ai_button.configure(state="disabled")
+    show_text(ai_output, "Asking local AI on this PC...")
+
+    def worker():
+        try:
+            result = local_ai_explanation(context, ai_model.get().strip())
+            text = "LOCAL AI SUGGESTION (verify in iRacing):\n\n" + result
+        except Exception as exc:
+            text = "Local AI unavailable: " + str(exc)
+
+        def finish():
+            show_text(ai_output, text)
+            ai_button.configure(state="normal")
+        app.after(0, finish)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+ai_button = ttk.Button(ai_controls, text="Ask Local AI", command=ask_local_ai)
+ai_button.pack(side="left", padx=12)
+ttk.Button(engineer_pane, text="Refresh recommendation", command=refresh_setup).pack(
+    anchor="w", pady=(3, 5),
 )
 symptom_menu.bind("<<ComboboxSelected>>", refresh_setup)
 refresh_setup()
