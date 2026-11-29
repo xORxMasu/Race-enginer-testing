@@ -53,6 +53,25 @@ class GarageSheetTests(unittest.TestCase):
         self.assertEqual(proposed_again[0]["current"], "3")
         self.assertEqual(proposed_again[0]["suggested"], "2")
 
+    def test_brake_bias_numeric_target_from_real_current_setting(self):
+        groups = suggested_rows(
+            {"Drivetrain": {"BrakeBias": "56.0%"}},
+            [{"setting": "Brake bias", "signal": "Repeated steering corrections during braking"}]
+        )
+        proposed = [r for items in groups.values() for r in items if r["reason"]]
+        self.assertEqual(len(proposed), 1)
+        self.assertEqual(proposed[0]["current"], "56.0%")
+        self.assertEqual(proposed[0]["suggested"], "56.1%")
+        self.assertIn("confirm", proposed[0]["reason"])
+
+    def test_front_arb_numeric_trial(self):
+        groups = suggested_rows(
+            {"Chassis": {"Front": {"ARB": "5"}}},
+            [{"setting": "Front anti-roll bar", "signal": "Repeated steering adjustments at steady mid-corner"}]
+        )
+        proposed = [r for items in groups.values() for r in items if r["reason"]]
+        self.assertEqual(proposed[0]["suggested"], "4")
+
     def test_non_count_antiroll_does_not_invent_numeric_increment(self):
         groups = suggested_rows(
             {"Chassis": {"Rear": {"ARB": "25.0 mm"}}},
