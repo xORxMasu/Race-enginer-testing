@@ -1,0 +1,73 @@
+import unittest
+
+from setup_plan import SetupPlan
+
+BASE_SETUP = {"Chassis": {"Rear": {"ARB": "4"}}, "Drivetrain": {"BrakeBias": "55.0%"}}
+CHANGED_SETUP = {"Chassis": {"Rear": {"ARB": "3"}}, "Drivetrain": {"BrakeBias": "55.0%"}}
+FINDING = [{
+    "setting": "Rear anti-roll bar",
+    "signal": "Repeated steering corrections on throttle",
+    "pct": 32.0, "votes": 3, "laps": 3,
+}]
+
+
+def get_row(groups, name="ARB"):
+    return next(row for group in groups.values() for row in group if row["label"] == name)
+
+
+class PinnedPlanTests(unittest.TestCase):
+    def test_garage_entry_does_not_erase_suggestion(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.capture(FINDING, BASE_SETUP)
+        self.assertEqual(get_row(plan.rows(BASE_SETUP, FINDING))["suggested"], "3")
+        plan.enter_garage(FINDING, BASE_SETUP)
+        self.assertEqual(len(plan.findings([])), 1)
+        self.assertEqual(get_row(plan.rows(BASE_SETUP, []))["suggested"], "3")
+        self.assertTrue(plan.garage_active)
+
+    def test_changing_value_does_not_move_target(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.applied_change()
+        rows = plan.rows(CHANGED_SETUP, [])
+        suggestion = get_row(rows)
+        self.assertEqual(suggestion["current"], "3")
+        self.assertEqual(suggestion["suggested"], "3")
+        self.assertIn("Target reached", suggestion["reason"])
+        self.assertTrue(plan.leave_garage())
+        self.assertEqual(get_row(plan.rows(CHANGED_SETUP, []))["suggested"], "3")
+
+    def test_refresh_only_after_two_clean_laps(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.applied_change()
+        self.assertTrue(plan.leave_garage())
+        self.assertFalse(plan.refresh_after_laps([], CHANGED_SETUP, 1))
+        self.assertEqual(get_row(plan.rows(CHANGED_SETUP, []))["suggested"], "3")
+        self.assertTrue(plan.refresh_after_laps([], CHANGED_SETUP, 2))
+        self.assertFalse(plan.pending_new_laps)
+        self.assertEqual(plan.findings([]), [])
+        self.assertEqual(get_row(plan.rows(CHANGED_SETUP, []))["reason"], "")
+
+    def test_no_change_allows_reuse_without_reset(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        self.assertFalse(plan.leave_garage())
+        self.assertFalse(plan.pending_new_laps)
+        self.assertEqual(len(plan.findings(FINDING)), 1)
+
+    def test_switch_car_does_not_reuse_previous_setup(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.reset_identity(("FG", "Bathurst", 0))
+        self.assertEqual(plan.findings([]), [])
+        self.assertEqual(plan.pinned_targets, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
