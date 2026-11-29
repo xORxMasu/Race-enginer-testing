@@ -16,7 +16,7 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 
-VERSION = "0.4.0-beta.1"
+VERSION = "0.4.1-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -70,7 +70,7 @@ notebook.add(setup_tab, text="Setup Changes")
 comparison_tab = tk.Frame(notebook, bg="#141019")
 notebook.add(comparison_tab, text="Lap Comparison")
 label(comparison_tab, "WHERE AM I LOSING TIME?", 17, "#c084fc").pack(fill="x", pady=(7, 5))
-label(comparison_tab, "Compares four equal-distance track ranges; not named corners or official sectors.", 10).pack(fill="x")
+label(comparison_tab, "Uses iRacing track sectors when available; timing is checked before reporting.", 10).pack(fill="x")
 comparison_text = tk.Text(comparison_tab, height=15, wrap="word", bg="#21172b", fg="#ede9fe",
                           insertbackground="white", relief="flat", font=("Consolas", 11), padx=12, pady=10)
 comparison_text.pack(fill="both", expand=True)
@@ -374,7 +374,7 @@ def tick():
                 f"    Fuel {fmt(vals['FuelLevel'])} L    Lap {vals['Lap']}"
             )
             completed_lap = analyzer.sample(name, location, vals)
-            completed_position_lap = position_analyzer.sample(name, location, vals)
+            completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
             if completed_position_lap:
                 refresh_setup()
             if completed_lap:
