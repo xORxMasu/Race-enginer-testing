@@ -17,9 +17,9 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
-from local_ai import local_ai_explanation
+from cloud_ai import cloud_ai_explanation
 
-VERSION = "0.5.0-beta.1"
+VERSION = "0.5.1-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -143,25 +143,33 @@ setup_text = tk.Text(
 setup_text.pack(fill="both", expand=True, pady=(7, 3))
 
 ai_pane = tk.Frame(garage_tabs, bg="#141019")
-garage_tabs.add(ai_pane, text="Local AI")
+garage_tabs.add(ai_pane, text="AI Engineer")
 label(
     ai_pane,
-    "Optional: requires Ollama running on this PC and a downloaded local model.",
+    "Cloud AI: no extra downloads. API usage may incur charges; only sends data when you click Ask AI.",
     10,
 ).pack(fill="x", pady=(8, 5))
 ai_controls = tk.Frame(ai_pane, bg="#141019")
 ai_controls.pack(fill="x")
 label(ai_controls, "Model: ", 10).pack(side="left")
-ai_model = tk.StringVar(value="llama3.2")
+ai_model = tk.StringVar(value="gpt-5-mini")
 ttk.Entry(ai_controls, textvariable=ai_model, width=21).pack(side="left", padx=5)
+api_row = tk.Frame(ai_pane, bg="#141019")
+api_row.pack(fill="x", pady=(6, 2))
+label(api_row, "OpenAI API key (not saved): ", 10).pack(side="left")
+api_key = tk.StringVar(value=os.environ.get("OPENAI_API_KEY", ""))
+ttk.Entry(api_row, textvariable=api_key, show="*", width=44).pack(side="left", fill="x", expand=True)
+
 ai_output = tk.Text(
     ai_pane, height=9, wrap="word", bg="#21172b", fg="#ede9fe",
     relief="flat", font=("Segoe UI", 10), padx=12, pady=10,
 )
 ai_output.pack(fill="both", expand=True, pady=(7, 5))
 ai_output.insert(
-    "1.0", "Local AI is optional and not active until you click Ask Local AI. "
-    "It can explain setup experiments but cannot directly change iRacing garage settings."
+    "1.0", "AI is optional and uses the OpenAI API. No extra application is needed. "
+    "Only sanitized lap summaries and your selected handling feedback are sent when you click Ask AI. "
+    "The API key stays in memory and is not written to a file. "
+    "AI cannot directly modify iRacing garage settings."
 )
 ai_output.configure(state="disabled")
 
@@ -361,7 +369,7 @@ def refresh_setup(*_args):
         )
 
 
-def ask_local_ai():
+def ask_cloud_ai():
     if ai_button.instate(["disabled"]):
         return
     name = latest.get("car") if latest else None
@@ -375,15 +383,20 @@ def ask_local_ai():
         name, latest.get("track"), symptom.get(),
         analyzer.summary(), position_analyzer.report(),
     )
+    requested_key = api_key.get().strip()
+    requested_model = ai_model.get().strip()
+    if not requested_key:
+        messagebox.showinfo("AI Engineer", "Enter your API key first. It will not be saved.")
+        return
     ai_button.configure(state="disabled")
-    show_text(ai_output, "Asking local AI on this PC...")
+    show_text(ai_output, "Contacting OpenAI API...")
 
     def worker():
         try:
-            result = local_ai_explanation(context, ai_model.get().strip())
-            text = "LOCAL AI SUGGESTION (verify in iRacing):\n\n" + result
+            result = cloud_ai_explanation(context, requested_key, requested_model)
+            text = "AI SETUP SUGGESTION (verify in iRacing):\n\n" + result
         except Exception as exc:
-            text = "Local AI unavailable: " + str(exc)
+            text = "AI request unavailable: " + str(exc)
 
         def finish():
             show_text(ai_output, text)
@@ -393,7 +406,7 @@ def ask_local_ai():
     threading.Thread(target=worker, daemon=True).start()
 
 
-ai_button = ttk.Button(ai_controls, text="Ask Local AI", command=ask_local_ai)
+ai_button = ttk.Button(ai_controls, text="Ask AI", command=ask_cloud_ai)
 ai_button.pack(side="left", padx=12)
 ttk.Button(engineer_pane, text="Refresh recommendation", command=refresh_setup).pack(
     anchor="w", pady=(3, 5),
