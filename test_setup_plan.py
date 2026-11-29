@@ -60,6 +60,59 @@ class PinnedPlanTests(unittest.TestCase):
         self.assertFalse(plan.pending_new_laps)
         self.assertEqual(len(plan.findings(FINDING)), 1)
 
+    def test_skipping_moves_to_another_unique_setup_area(self):
+        second = {
+            "setting": "Brake bias", "signal": "Corrections during braking",
+            "pct": 62.0, "votes": 3, "laps": 4,
+        }
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        options = FINDING + [second]
+        plan.capture(options, BASE_SETUP)
+        self.assertEqual(plan.findings(options)[0]["setting"], "Rear anti-roll bar")
+        self.assertTrue(plan.skip_current(options, BASE_SETUP))
+        self.assertEqual(plan.findings(options)[0]["setting"], "Brake bias")
+        self.assertTrue(plan.skip_current(options, BASE_SETUP))
+        self.assertEqual(plan.findings(options), [])
+        self.assertIn("No more distinct", plan.note)
+
+    def test_two_new_clean_laps_advance_past_tested_setting(self):
+        second = {
+            "setting": "Brake bias", "signal": "Corrections during braking",
+            "pct": 62.0, "votes": 3, "laps": 4,
+        }
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        choices = FINDING + [second]
+        plan.enter_garage(choices, BASE_SETUP)
+        plan.applied_change()
+        self.assertTrue(plan.leave_garage())
+        self.assertFalse(plan.refresh_after_laps(choices, CHANGED_SETUP, 1))
+        self.assertEqual(plan.findings(choices)[0]["setting"], "Rear anti-roll bar")
+        self.assertTrue(plan.refresh_after_laps(choices, CHANGED_SETUP, 2))
+        self.assertEqual(plan.findings(choices)[0]["setting"], "Brake bias")
+        self.assertEqual(plan.clean_laps_since_change, 2)
+        self.assertIn("NEXT EXPERIMENT", plan.note)
+
+    def test_no_new_evidence_does_not_repeat_adjustment(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.applied_change()
+        plan.leave_garage()
+        self.assertTrue(plan.refresh_after_laps(FINDING, CHANGED_SETUP, 2))
+        self.assertEqual(plan.findings(FINDING), [])
+        self.assertIn("No additional supported", plan.note)
+
+    def test_cannot_skip_during_evaluation(self):
+        plan = SetupPlan()
+        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        self.assertFalse(plan.skip_current(FINDING, BASE_SETUP))
+        plan.applied_change()
+        plan.leave_garage()
+        self.assertFalse(plan.skip_current(FINDING, BASE_SETUP))
+
     def test_switch_car_does_not_reuse_previous_setup(self):
         plan = SetupPlan()
         plan.reset_identity(("VF", "Bathurst", 0))
