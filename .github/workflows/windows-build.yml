@@ -1,11 +1,10 @@
-name: Windows Beta Build
+name: Windows Installed App Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 concurrency:
-  group: windows-beta-${{ github.ref }}
+  group: windows-installed-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: write
@@ -18,35 +17,84 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install dependencies
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py
-      - name: Run lap analysis tests
-        run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py
+        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py release_packaging.py
+      - name: Unit tests and package tests
+        run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py test_release_packaging.py
       - name: Smoke test actual dashboard UI
         run: python main.py
         env:
           RACE_ENGINEER_UI_SMOKE: '1'
-      - name: Build portable executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RaceEngineer main.py
-      - name: Upload test build
-        uses: actions/upload-artifact@v4
-        with:
-          name: RaceEngineer-Windows-Beta
-          path: dist/RaceEngineer.exe
-      - name: Publish downloadable beta release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+      - name: Build permanent onedir Windows application
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name RaceEngineer main.py
+      - name: Find previous compatible release manifest
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = python -c "import ast; s=ast.parse(open('main.py',encoding='utf-8').read()); print(next(n.value.value for n in s.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='VERSION' for t in n.targets)))"
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $tags = gh release list --repo "${{ github.repository }}" --limit 15 --json tagName | ConvertFrom-Json
+          foreach ($entry in $tags) {
+            $tag = $entry.tagName
+            if ($tag -eq "v$version") { continue }
+            $path = Join-Path $env:RUNNER_TEMP "previous-manifest.json"
+            if (Test-Path $path) { Remove-Item $path -Force }
+            gh release download $tag --repo "${{ github.repository }}" --pattern "RaceEngineer-manifest.json" --output $path 2>$null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $path)) {
+              $old = Get-Content $path -Raw | ConvertFrom-Json
+              if ($old.version -eq $tag.TrimStart('v')) {
+                "PREVIOUS_VERSION=$($old.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+                "PREVIOUS_MANIFEST=$path" | Out-File -FilePath $env:GITHUB_ENV -Append
+                break
+              }
+            }
+          }
+      - name: Create verified full and delta packages
         shell: pwsh
         run: |
-          $version = python -c "import ast; s=ast.parse(open('main.py', encoding='utf-8').read()); print(next(n.value.value for n in s.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'VERSION' for t in n.targets)))"
-          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v$version" }
+          if ($env:PREVIOUS_MANIFEST) {
+            python release_packaging.py --root dist/RaceEngineer --output release --version "$env:VERSION" --previous "$env:PREVIOUS_MANIFEST" --previous-version "$env:PREVIOUS_VERSION"
+          } else {
+            python release_packaging.py --root dist/RaceEngineer --output release --version "$env:VERSION"
+          }
+          Copy-Item release/RaceEngineer-manifest.json dist/RaceEngineer/RaceEngineer-manifest.json
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$env:VERSION" installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed" }
+          if (-not (Test-Path "release/RaceEngineer-Setup.exe")) { throw "Missing installer" }
+      - name: Upload installer build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaceEngineer-Windows-Installer
+          path: |
+            release/RaceEngineer-Setup.exe
+            release/RaceEngineer-manifest.json
+            release/RaceEngineer-patch.zip
+            release/RaceEngineer-full.zip
+      - name: Publish downloadable beta and update assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          $assets = @(
+            "release/RaceEngineer-Setup.exe",
+            "release/RaceEngineer-manifest.json",
+            "release/RaceEngineer-patch.zip",
+            "release/RaceEngineer-full.zip"
+          )
           gh release view $tag --repo "${{ github.repository }}" *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag "dist/RaceEngineer.exe" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Race Engineer $tag" --prerelease --generate-notes
+            gh release create $tag @assets --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Race Engineer $tag (Windows Installer)" --prerelease --generate-notes
           } else {
-            gh release upload $tag "dist/RaceEngineer.exe" --clobber --repo "${{ github.repository }}"
+            gh release upload $tag @assets --clobber --repo "${{ github.repository }}"
           }
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publishing failed" }
