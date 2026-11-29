@@ -22,9 +22,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py
+        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py
       - name: Run lap analysis tests
-        run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py
+        run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py
       - name: Build portable executable
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RaceEngineer main.py
       - name: Upload test build
