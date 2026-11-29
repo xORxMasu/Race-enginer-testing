@@ -87,6 +87,15 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(target, exe)
                 self.assertEqual(version, "0.8.2-beta")
 
+    def test_installer_never_renames_or_removes_installation(self):
+        script = app_updater._INSTALL_SCRIPT
+        self.assertIn("Copy-WithRetry", script)
+        self.assertIn("$updatedFiles", script)
+        self.assertIn("Get-FileHash", script)
+        self.assertIn("rollback", script.lower())
+        self.assertNotIn("Move-Item -LiteralPath $install", script)
+        self.assertNotIn("Remove-Item -LiteralPath $install", script)
+
     def test_unknown_version_rejected(self):
         with self.assertRaises(UpdateError):
             select_update([], "dev")
