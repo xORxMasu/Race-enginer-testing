@@ -16,9 +16,10 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
+from garage_sheet import TABS, suggested_rows, summarize_sheet
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.6.0-beta.1"
+VERSION = "0.7.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -89,42 +90,49 @@ diagnostic_text.configure(state="disabled")
 label(setup_tab, "GARAGE / SETUP ENGINEER", 16, "#c084fc").pack(fill="x", pady=(6, 2))
 label(
     setup_tab,
-    "Automatic telemetry-driven suggestions; verify available garage controls.",
+    "Live iRacing garage values beside proposed adjustments (where supported).",
     10,
 ).pack(fill="x")
-label(
+setup_sheet_status = label(
     setup_tab,
-    "Automatic corner diagnostics — no symptom selection needed. Complete clean laps to build evidence.",
+    "Current = iRacing SDK setup values. Suggested = proposed trial value when supported.",
     10, "#c084fc",
-).pack(fill="x", pady=(5, 8))
+)
+setup_sheet_status.pack(fill="x", pady=(4, 8))
 
 garage_tabs = ttk.Notebook(setup_tab)
 garage_tabs.pack(fill="both", expand=True)
-garage_fields = {}
-for section, settings in CATEGORIES.items():
-    pane = tk.Frame(garage_tabs, bg="#141019")
-    garage_tabs.add(pane, text=section)
-    label(pane, section.upper() + " GARAGE", 13, "#c084fc").pack(fill="x", pady=(8, 4))
-    label(
-        pane, "Suggested adjustment area is highlighted below. These are categories, "
-        "not confirmed adjustable controls for this car.", 9,
-    ).pack(fill="x")
-    section_list = tk.Frame(pane, bg="#141019")
-    section_list.pack(fill="x", pady=6)
-    for setting in settings:
-        row = tk.Frame(section_list, bg="#21172b")
-        row.pack(fill="x", pady=2)
-        name_widget = tk.Label(
-            row, text=setting, font=("Segoe UI", 10), bg="#21172b",
-            fg="#ede9fe", anchor="w", padx=12, pady=5,
+
+# Garage-style sheet with section bars and side-by-side actual/proposed values.
+garage_pages = {}
+for tab_title in TABS:
+    panel = tk.Frame(garage_tabs, bg="#141019")
+    garage_tabs.add(panel, text=tab_title.title() if tab_title != "TIRES / AERO" else "Tires / Aero")
+    top_bar = tk.Frame(panel, bg="#842b43", height=5)
+    top_bar.pack(fill="x", pady=(3, 6))
+    top_bar.pack_propagate(False)
+    headers = tk.Frame(panel, bg="#141019")
+    headers.pack(fill="x", padx=6)
+    for heading, fraction in (("SETTING / CORNER", 3), ("CURRENT", 2), ("SUGGESTED", 2)):
+        header = tk.Label(
+            headers, text=heading, font=("Segoe UI", 9, "bold"),
+            fg="#d7cfe0", bg="#141019", anchor="w",
         )
-        name_widget.pack(side="left", fill="x", expand=True)
-        status_widget = tk.Label(
-            row, text="Verify in garage", font=("Segoe UI", 9),
-            bg="#21172b", fg="#a9a1b5", padx=10,
-        )
-        status_widget.pack(side="right")
-        garage_fields[(section, setting)] = (name_widget, status_widget)
+        header.pack(side="left", fill="x", expand=True, padx=(4, 0))
+    outer = tk.Frame(panel, bg="#141019")
+    outer.pack(fill="both", expand=True, padx=6)
+    canvas = tk.Canvas(outer, bg="#141019", highlightthickness=0, bd=0)
+    scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    inner = tk.Frame(canvas, bg="#141019")
+    canvas_window = canvas.create_window((0, 0), window=inner, anchor="nw")
+    inner.bind("<Configure>", lambda e, c=canvas: c.configure(scrollregion=c.bbox("all")))
+    canvas.bind("<Configure>", lambda e, c=canvas, w=canvas_window: c.itemconfigure(w, width=e.width))
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+    garage_pages[tab_title] = inner
+garage_sheet_identity = None
+
 
 engineer_pane = tk.Frame(garage_tabs, bg="#141019")
 garage_tabs.add(engineer_pane, text="Engineer")
@@ -315,33 +323,111 @@ def refresh_diagnostics():
     show_text(comparison_text, position_analyzer.report())
 
 
+def refresh_garage_sheet(force=False):
+    """Reflect actual garage values from SDK, not guesses or placeholder numbers."""
+    global garage_sheet_identity
+    setup = latest.get("setup") if latest else None
+    findings, _ = corner_analyzer.findings()
+    # CarSetup can update separately from telemetry samples. Avoid redrawing
+    # dozens of Tk widgets 10x/second.
+    try:
+        digest = json.dumps(
+            [setup, findings], sort_keys=True, default=str, ensure_ascii=False
+        )
+    except (TypeError, ValueError):
+        digest = str(time.time())
+    if not force and digest == garage_sheet_identity:
+        return
+    garage_sheet_identity = digest
+    groups = suggested_rows(setup, findings)
+    for tab_title, parent in garage_pages.items():
+        for child in parent.winfo_children():
+            child.destroy()
+        items = groups[tab_title]
+        if not items:
+            text_value = (
+                "Waiting for CarSetup values from iRacing.\n"
+                "Open the Garage for this car, then check here again.\n"
+                "If iRacing doesn't expose this section, no numerical values "
+                "can be read safely."
+            ) if not isinstance(setup, dict) else (
+                "No adjustable values were exposed for this section in the current car."
+            )
+            tk.Label(
+                parent, text=text_value, justify="left", anchor="w",
+                wraplength=640, bg="#141019", fg="#bdb1c9",
+                font=("Segoe UI", 10), pady=12,
+            ).pack(fill="x", padx=10)
+            continue
+        previous_section = None
+        for item in items:
+            if item["section"] != previous_section:
+                previous_section = item["section"]
+                tk.Label(
+                    parent, text=previous_section.upper(),
+                    bg="#38333d", fg="#ffffff", anchor="w",
+                    font=("Segoe UI", 9, "bold"), padx=10, pady=4,
+                ).pack(fill="x", pady=(8, 3))
+            proposed = item["suggested"] != item["current"]
+            line = tk.Frame(parent, bg="#281f2e" if proposed else "#1e1924")
+            line.pack(fill="x", pady=1)
+            widths = (33, 23, 27)
+            values = (item["label"], item["current"], item["suggested"])
+            for j, value in enumerate(values):
+                tk.Label(
+                    line, text=value,
+                    font=("Segoe UI", 10, "bold" if j == 2 and proposed else "normal"),
+                    bg="#281f2e" if proposed else "#1e1924",
+                    fg=("#f5d0fe" if proposed and j == 2 else "#e8dff0"),
+                    anchor="w", justify="left", width=widths[j],
+                    wraplength=(240 if j == 0 else 200), padx=7, pady=4,
+                ).pack(side="left", fill="x", expand=(j == 0))
+            if item["reason"]:
+                tk.Label(
+                    parent, text="  ↳ " + item["reason"],
+                    bg="#281f2e", fg="#d6b2ec",
+                    anchor="w", justify="left",
+                    font=("Segoe UI", 9), padx=8, pady=3,
+                ).pack(fill="x")
+    total, proposed = summarize_sheet(groups)
+    if total == 0:
+        setup_sheet_status.configure(
+            text="No current setup values exposed by iRacing. Numbers will appear when available."
+        )
+    else:
+        setup_sheet_status.configure(
+            text=f"{total} current garage fields read from iRacing | "
+                 f"{proposed} provisional changes displayed"
+        )
+
+
 def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     findings, _ = corner_analyzer.findings()
-    displayed = (
-        "CAR: " + verified_car(name) + "\n"
-        "TRACK: " + str(current_track) + "\n\n"
-        + corner_analyzer.plan() + "\n\n"
-        "CROSS-CHECK\n" + analyzer.notes() + "\n\n"
-        "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
-        "Every suggestion requires checking whether the exact control exists "
-        "in this car's iRacing garage. This beta cannot calculate a full "
-        "numerically validated setup sheet or prove understeer/oversteer."
-    )
-    show_text(setup_text, displayed)
-    prioritized = {(x["area"], x["setting"]) for x in findings}
-    for (category, setting), (widget, badge) in garage_fields.items():
-        selected = (category, setting) in prioritized
-        widget.configure(
-            bg="#3e2851" if selected else "#21172b",
-            fg="#e9b8ff" if selected else "#ede9fe",
-        )
-        badge.configure(
-            text="Review / verify" if selected else "Verify in garage",
-            bg="#3e2851" if selected else "#21172b",
-            fg="#e9b8ff" if selected else "#a9a1b5",
-        )
+    lines = [
+        "CAR: " + verified_car(name) + "   |   TRACK: " + str(current_track),
+        "",
+        "SETUP CHANGES TO TEST",
+    ]
+    if findings:
+        for i, finding in enumerate(findings[:5], 1):
+            lines.append(
+                f"{i}. {finding['area']} > {finding['setting']}  "
+                f"(near {finding['pct']}% lap; {finding['votes']}/{finding['laps']} laps)"
+            )
+    else:
+        lines.append("No supported adjustment yet. Drive repeated clean laps.")
+    lines.extend([
+        "", "Read CURRENT and SUGGESTED values in the garage tabs.",
+        "Save baseline setup, test ONE highlighted change at a time, "
+        "run 3-5 comparable laps, and compare sector times.",
+        "Not all garage adjustments have a known legal numerical increment.",
+    ])
+    show_text(setup_text, "\n".join(lines))
+    refresh_garage_sheet()
+
+
 
 
 def refresh_smart_advisor():
@@ -453,6 +539,8 @@ def tick():
         status.configure(text="Connection error: " + str(exc), fg="#fca5a5")
     if not hasattr(tick, "_last_ui") or now - tick._last_ui > 0.5:
         refresh_diagnostics()
+        if latest:
+            refresh_garage_sheet()
         tick._last_ui = now
     app.after(100, tick)
 
