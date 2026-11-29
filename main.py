@@ -8,7 +8,6 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import webbrowser
-import threading
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -17,9 +16,8 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
-from cloud_ai import cloud_ai_explanation
 
-VERSION = "0.5.1-beta.1"
+VERSION = "0.5.2-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -142,36 +140,18 @@ setup_text = tk.Text(
 )
 setup_text.pack(fill="both", expand=True, pady=(7, 3))
 
-ai_pane = tk.Frame(garage_tabs, bg="#141019")
-garage_tabs.add(ai_pane, text="AI Engineer")
+advice_pane = tk.Frame(garage_tabs, bg="#141019")
+garage_tabs.add(advice_pane, text="Smart Advisor")
 label(
-    ai_pane,
-    "Cloud AI: no extra downloads. API usage may incur charges; only sends data when you click Ask AI.",
+    advice_pane,
+    "Free built-in guidance. Uses your telemetry summaries and driving feedback; no internet or AI key.",
     10,
-).pack(fill="x", pady=(8, 5))
-ai_controls = tk.Frame(ai_pane, bg="#141019")
-ai_controls.pack(fill="x")
-label(ai_controls, "Model: ", 10).pack(side="left")
-ai_model = tk.StringVar(value="gpt-5-mini")
-ttk.Entry(ai_controls, textvariable=ai_model, width=21).pack(side="left", padx=5)
-api_row = tk.Frame(ai_pane, bg="#141019")
-api_row.pack(fill="x", pady=(6, 2))
-label(api_row, "OpenAI API key (not saved): ", 10).pack(side="left")
-api_key = tk.StringVar(value=os.environ.get("OPENAI_API_KEY", ""))
-ttk.Entry(api_row, textvariable=api_key, show="*", width=44).pack(side="left", fill="x", expand=True)
-
-ai_output = tk.Text(
-    ai_pane, height=9, wrap="word", bg="#21172b", fg="#ede9fe",
+).pack(fill="x", pady=(7, 4))
+advisor_text = tk.Text(
+    advice_pane, height=10, wrap="word", bg="#21172b", fg="#ede9fe",
     relief="flat", font=("Segoe UI", 10), padx=12, pady=10,
 )
-ai_output.pack(fill="both", expand=True, pady=(7, 5))
-ai_output.insert(
-    "1.0", "AI is optional and uses the OpenAI API. No extra application is needed. "
-    "Only sanitized lap summaries and your selected handling feedback are sent when you click Ask AI. "
-    "The API key stays in memory and is not written to a file. "
-    "AI cannot directly modify iRacing garage settings."
-)
-ai_output.configure(state="disabled")
+advisor_text.pack(fill="both", expand=True, pady=(6, 6))
 
 record = False
 session = ""
@@ -369,50 +349,37 @@ def refresh_setup(*_args):
         )
 
 
-def ask_cloud_ai():
-    if ai_button.instate(["disabled"]):
-        return
+def refresh_smart_advisor():
     name = latest.get("car") if latest else None
-    if verified_car(name) == "Unknown or unverified car":
-        messagebox.showinfo(
-            "Race Engineer AI",
-            "Connect to iRacing with the Holden VF Commodore or Ford FG Falcon before asking AI.",
-        )
-        return
-    context = snapshot(
-        name, latest.get("track"), symptom.get(),
-        analyzer.summary(), position_analyzer.report(),
+    result = recommendation(symptom.get())
+    warnings = analyzer.notes()
+    sectors = position_analyzer.report()
+    message = (
+        "SMART SETUP ADVISOR — FREE / OFFLINE\n\n"
+        "CAR: " + verified_car(name) + "\n"
+        "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
+        "HANDLING FEEDBACK: " + symptom.get() + "\n"
+        "POSSIBLE AREA: " + result["category"] + " / " + result["setting"] + "\n\n"
+        "WHAT TO TRY\n" + result["advice"] + "\n\n"
+        "DRIVING DATA\n" + warnings + "\n\n"
+        "TRACK COMPARISON\n" + sectors + "\n\n"
+        "TEST METHOD\nSave your current setup; change one verified garage "
+        "setting at a time; compare several clean laps. Revert if the change makes "
+        "things worse. This tool does not automatically prove setup faults or "
+        "change garage settings."
     )
-    requested_key = api_key.get().strip()
-    requested_model = ai_model.get().strip()
-    if not requested_key:
-        messagebox.showinfo("AI Engineer", "Enter your API key first. It will not be saved.")
-        return
-    ai_button.configure(state="disabled")
-    show_text(ai_output, "Contacting OpenAI API...")
-
-    def worker():
-        try:
-            result = cloud_ai_explanation(context, requested_key, requested_model)
-            text = "AI SETUP SUGGESTION (verify in iRacing):\n\n" + result
-        except Exception as exc:
-            text = "AI request unavailable: " + str(exc)
-
-        def finish():
-            show_text(ai_output, text)
-            ai_button.configure(state="normal")
-        app.after(0, finish)
-
-    threading.Thread(target=worker, daemon=True).start()
+    show_text(advisor_text, message)
 
 
-ai_button = ttk.Button(ai_controls, text="Ask AI", command=ask_cloud_ai)
-ai_button.pack(side="left", padx=12)
+ttk.Button(advice_pane, text="Analyze current data", command=refresh_smart_advisor).pack(
+    anchor="w", pady=(0, 6)
+)
 ttk.Button(engineer_pane, text="Refresh recommendation", command=refresh_setup).pack(
     anchor="w", pady=(3, 5),
 )
-symptom_menu.bind("<<ComboboxSelected>>", refresh_setup)
+symptom_menu.bind("<<ComboboxSelected>>", lambda *_: (refresh_setup(), refresh_smart_advisor()))
 refresh_setup()
+refresh_smart_advisor()
 refresh_diagnostics()
 
 
@@ -460,6 +427,7 @@ def tick():
             completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
             if completed_position_lap:
                 refresh_setup()
+                refresh_smart_advisor()
             if completed_lap:
                 db.execute(
                     "INSERT INTO laps VALUES (?, ?, ?, ?)",
@@ -467,6 +435,7 @@ def tick():
                 )
                 db.commit()
                 refresh_setup()
+                refresh_smart_advisor()
             if record and vals["IsOnTrack"]:
                 db.execute(
                     "INSERT INTO samples VALUES (?, ?, ?)",
