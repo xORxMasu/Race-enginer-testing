@@ -18,7 +18,8 @@ def data(lap, pct, clock, last=90, pit=False):
 
 
 def drive(a, lap, start_clock, duration=90, pit=False):
-    for i in range(100):
+    first_index = 2 if a.lap == lap and a.samples else 0
+    for i in range(first_index, 100):
         a.sample("VF", "Bathurst", data(
             lap, i / 100, start_clock + duration * i / 100,
             pit=(pit and i == 40)), SECTORS)
