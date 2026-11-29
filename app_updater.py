@@ -267,6 +267,17 @@ $installedManifest = Join-Path $install "RaceEngineer-manifest.json"
 $updatedFiles = New-Object System.Collections.Generic.List[string]
 $manifestWasChanged = $false
 
+function Get-FileDigest([string]$path) {
+    $stream = [System.IO.File]::OpenRead($path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 function Copy-WithRetry([string]$source, [string]$destination) {
     $lastError = $null
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -318,7 +329,7 @@ try {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
             throw "Required file unavailable: $relative"
         }
-        $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        $hash = Get-FileDigest $file
         if ($hash -ne [string]$entry.Value.sha256) {
             throw "Checksum mismatch: $relative"
         }
@@ -354,7 +365,7 @@ try {
 
     foreach ($entry in $manifest.files.PSObject.Properties) {
         $relative = ([string]$entry.Name).Replace("/", "\")
-        $hash = (Get-FileHash -LiteralPath (Join-Path $install $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $hash = Get-FileDigest (Join-Path $install $relative)
         if ($hash -ne [string]$entry.Value.sha256) {
             throw "Post-install checksum mismatch: $relative"
         }
