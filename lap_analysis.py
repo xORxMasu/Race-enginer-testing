@@ -20,10 +20,13 @@ class LapAnalyzer:
         self.samples = []
         self.recent = deque(maxlen=8)
         self.completed = 0
+        self.pending = None
+        self.last_timing_note = ""
 
     def reset(self):
         self.current_lap = None
         self.samples = []
+        self.pending = None
 
     def sample(self, car, track, vals):
         """Returns a completed valid lap summary, or None.
@@ -41,50 +44,57 @@ class LapAnalyzer:
         if lap is None or lap < 0:
             return None
         lap = int(lap)
+        clock = number(vals.get("SessionTime"))
         on_track = vals.get("IsOnTrack") is True
         in_pits = vals.get("OnPitRoad") is True
 
+        # The SDK's last-lap value can still refer to the previous lap
+        # on the exact tick when the lap counter increments.
+        finalized = None
+        if self.pending is not None and clock is not None:
+            p = self.pending
+            if clock - p["crossed_at"] >= 1.0:
+                self.pending = None
+                seconds = number(vals.get("LapLastLapTime"))
+                if seconds is not None and 25 <= seconds <= 1800:
+                    if abs(seconds - p["observed"]) <= max(1.25, seconds * 0.018):
+                        finalized = self._summarize(p["lap"], seconds, p["samples"])
+                        if finalized:
+                            self.recent.append(finalized)
+                            self.completed += 1
+                            self.last_timing_note = ""
+                    else:
+                        self.last_timing_note = (
+                            "SDK last lap disagrees with observed clock; rejected "
+                            "to avoid attributing a previous lap to the current lap."
+                        )
+
         if self.current_lap is None:
             self.current_lap = lap
-            return None
+            return finalized
 
         if lap != self.current_lap:
             old = self.samples
             old_lap = self.current_lap
             self.current_lap = lap
             self.samples = []
-            if lap != old_lap + 1 or len(old) < 40 or any(s["pit"] for s in old):
-                return None
-            seconds = number(vals.get("LapLastLapTime"))
-            if seconds is None or not (25 <= seconds <= 1800):
-                return None
-            speeds = [s["speed"] for s in old if s["speed"] is not None]
-            if not speeds:
-                return None
-            brakes = [s["brake"] for s in old if s["brake"] is not None]
-            overlap = sum(1 for s in old if s["brake"] is not None
-                          and s["throttle"] is not None
-                          and s["brake"] > 0.12 and s["throttle"] > 0.12)
-            lateral = [abs(s["lat"]) for s in old if s["lat"] is not None]
-            report = {
-                "lap": old_lap,
-                "time": round(seconds, 3),
-                "avg_speed_kmh": round(sum(speeds) / len(speeds) * 3.6, 1),
-                "max_speed_kmh": round(max(speeds) * 3.6, 1),
-                "max_lateral_ms2": round(max(lateral), 2) if lateral else None,
-                "hard_brake_pct": round(100 * sum(b > 0.65 for b in brakes) / len(brakes), 1) if brakes else None,
-                "pedal_overlap_pct": round(100 * overlap / len(old), 1),
-                "samples": len(old),
-            }
-            self.recent.append(report)
-            self.completed += 1
-            return report
+            if lap == old_lap + 1 and len(old) >= 40 and clock is not None:
+                if not any(x["pit"] for x in old):
+                    start = old[0].get("clock")
+                    observed = clock - start if start is not None else None
+                    if observed is not None and 25 <= observed <= 1800:
+                        self.pending = {
+                            "samples": old, "lap": old_lap,
+                            "observed": observed, "crossed_at": clock,
+                        }
+            return finalized
 
         if not on_track or in_pits:
             self.samples.append({"pit": True})
             return None
         self.samples.append({
             "pit": False,
+            "clock": clock,
             "speed": number(vals.get("Speed")),
             "brake": number(vals.get("Brake")),
             "throttle": number(vals.get("Throttle")),
@@ -92,9 +102,29 @@ class LapAnalyzer:
         })
         return None
 
+    def _summarize(self, lap, seconds, samples):
+        speeds = [x["speed"] for x in samples if x["speed"] is not None]
+        if not speeds:
+            return None
+        brakes = [x["brake"] for x in samples if x["brake"] is not None]
+        overlap = sum(
+            1 for x in samples if x["brake"] is not None and x["throttle"] is not None
+            and x["brake"] > 0.12 and x["throttle"] > 0.12
+        )
+        lateral = [abs(x["lat"]) for x in samples if x["lat"] is not None]
+        return {
+            "lap": lap, "time": round(seconds, 3),
+            "avg_speed_kmh": round(sum(speeds) / len(speeds) * 3.6, 1),
+            "max_speed_kmh": round(max(speeds) * 3.6, 1),
+            "max_lateral_ms2": round(max(lateral), 2) if lateral else None,
+            "hard_brake_pct": round(100 * sum(b > 0.65 for b in brakes) / len(brakes), 1) if brakes else None,
+            "pedal_overlap_pct": round(100 * overlap / len(samples), 1),
+            "samples": len(samples),
+        }
+
     def summary(self):
         if not self.recent:
-            return "No complete clean laps analyzed yet. Drive two full laps to establish a baseline."
+            return "No validated complete laps yet. " + (self.last_timing_note or "Drive two full laps to establish a baseline.")
         laps = list(self.recent)
         fastest = min(s["time"] for s in laps)
         avg = sum(s["time"] for s in laps) / len(laps)
@@ -111,6 +141,8 @@ class LapAnalyzer:
             lines.append(f"Lap consistency (standard deviation): {math.sqrt(variance):.2f}s")
         if newest["max_lateral_ms2"] is not None:
             lines.append(f"Peak lateral acceleration: {newest['max_lateral_ms2']:.2f} m/s²")
+        if self.last_timing_note:
+            lines.append(self.last_timing_note)
         lines.append("Analysis is observational; it cannot identify balance faults reliably yet.")
         return "\n".join(lines)
 
