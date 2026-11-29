@@ -17,11 +17,12 @@ from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
 from garage_sheet import suggested_rows, summarize_sheet
+from setup_tracking import SetupTracker
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.2-beta"
+VERSION = "0.7.3-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -85,6 +86,7 @@ count = 0
 analyzer = LapAnalyzer()
 position_analyzer = PositionComparison()
 corner_analyzer = CornerAnalyzer()
+setup_tracker = SetupTracker()
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -291,7 +293,7 @@ def refresh_garage_sheet(force=False):
     total, proposed = summarize_sheet(groups)
     if total:
         setup_sheet_status.configure(
-            text=f"{total} garage values from iRacing   •   {proposed} proposed test changes"
+            text=f"{total} garage values from iRacing   •   {proposed} proposed tests   •   {setup_tracker.last_notice}"
         )
     else:
         setup_sheet_status.configure(
@@ -305,6 +307,8 @@ def refresh_setup(*_args):
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     findings, _ = corner_analyzer.findings()
     ui.update_recommendation(findings, name, current_track)
+    if setup_tracker.revision:
+        ui.expected_value.configure(text=setup_tracker.last_notice + " Collect fresh clean laps before further changes.")
     refresh_garage_sheet()
     notes = [
         "GARAGE / SETUP ENGINEER",
@@ -324,6 +328,7 @@ def refresh_smart_advisor():
         "AUTOMATIC TELEMETRY ADVISOR — FREE / OFFLINE\n\n"
         "CAR: " + verified_car(name) + "\n"
         "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
+        + setup_tracker.report() + "\n\n"
         + corner_analyzer.report() + "\n\n"
         + corner_analyzer.plan() + "\n\n"
         "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
@@ -380,6 +385,18 @@ def tick():
             car.configure(text="Car: " + name)
             track.configure(text="Track: " + location)
             refresh_live_header(vals)
+            setup_changed = setup_tracker.sample(
+                name, location, vals.get("SessionNum"), latest["setup"]
+            )
+            if setup_changed:
+                # Do not compare telemetry recorded with different setups.
+                corner_analyzer.new_setup_baseline()
+                analyzer.reset()
+                analyzer.recent.clear()
+                position_analyzer.reset()
+                position_analyzer.laps.clear()
+                refresh_setup()
+                refresh_smart_advisor()
             corner_completed = corner_analyzer.sample(name, location, vals)
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
