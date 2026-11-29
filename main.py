@@ -290,12 +290,9 @@ def refresh_smart_advisor():
     show_text(advisor_text, message)
 
 
-ttk.Button(advice_pane, text="Refresh automatic analysis", command=refresh_smart_advisor).pack(
-    anchor="w", pady=(0, 6)
-)
-ttk.Button(engineer_pane, text="Refresh setup plan", command=refresh_setup).pack(
-    anchor="w", pady=(3, 5),
-)
+ttk.Button(bar, text="Refresh Analysis", command=lambda: (
+    refresh_setup(), refresh_smart_advisor()
+)).pack(side="left", padx=5)
 refresh_setup()
 refresh_smart_advisor()
 refresh_diagnostics()
