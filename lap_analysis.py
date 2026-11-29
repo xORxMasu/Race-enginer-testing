@@ -4,6 +4,7 @@ This deliberately does NOT infer understeer or oversteer from a few scalar signa
 """
 import math
 from collections import deque
+from lap_time import format_lap_time
 
 
 def number(value):
@@ -100,8 +101,8 @@ class LapAnalyzer:
         newest = laps[-1]
         lines = [
             f"Clean laps analyzed: {len(laps)} (most recent 8)",
-            f"Latest: lap {newest['lap']} | {newest['time']:.3f}s",
-            f"Best: {fastest:.3f}s | Mean: {avg:.3f}s",
+            f"Latest: lap {newest['lap']} | {format_lap_time(newest['time'])}",
+            f"Best: {format_lap_time(fastest)} | Mean: {format_lap_time(avg)}",
             f"Latest avg / max speed: {newest['avg_speed_kmh']:.1f} / {newest['max_speed_kmh']:.1f} km/h",
             f"Latest brake+throttle overlap: {newest['pedal_overlap_pct']:.1f}% of samples",
         ]
