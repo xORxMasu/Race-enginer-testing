@@ -293,7 +293,8 @@ def refresh_garage_sheet(force=False):
     total, proposed = summarize_sheet(groups)
     if total:
         setup_sheet_status.configure(
-            text=f"{total} garage values from iRacing   •   {proposed} proposed tests   •   {setup_tracker.last_notice}"
+            text=f"{total} garage values   •   {proposed} provisional proposals   •   "
+                 f"Setup revision {setup_tracker.revision}"
         )
     else:
         setup_sheet_status.configure(
