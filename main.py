@@ -16,10 +16,11 @@ from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
 from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
-from garage_sheet import TABS, suggested_rows, summarize_sheet
+from garage_sheet import suggested_rows, summarize_sheet
+from dashboard_ui import Dashboard
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.0-beta"
+VERSION = "0.7.1-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -47,138 +48,21 @@ def label(parent, text, size=12, color="#eee7f7"):
     return tk.Label(parent, text=text, font=("Segoe UI", size), bg="#141019", fg=color, anchor="w")
 
 
-label(app, "RACE ENGINEER", 25, "#c084fc").pack(fill="x", padx=24, pady=(20, 4))
-status = label(app, "Waiting for iRacing...")
-status.pack(fill="x", padx=24)
-car = label(app, "Car: —", 16)
-car.pack(fill="x", padx=24, pady=(18, 0))
-track = label(app, "Track: —", 14)
-track.pack(fill="x", padx=24)
-metrics = label(app, "", 18)
-metrics.pack(fill="x", padx=24, pady=18)
-controls = label(app, "", 13)
-controls.pack(fill="x", padx=24)
-info = label(app, "Local recording only • Team sync not enabled", 11, "#c084fc")
-info.pack(fill="x", padx=24, pady=12)
-bar = tk.Frame(app, bg="#141019")
-bar.pack(fill="x", padx=24)
-
-# Everything below is shown in-app. Exporting a diagnostics file is optional.
-style.configure("TNotebook", background="#141019", borderwidth=0)
-style.configure("TNotebook.Tab", background="#30213e", foreground="#f3e8ff", padding=(22, 10))
-style.map("TNotebook.Tab", background=[("selected", "#7e3fb4")])
-notebook = ttk.Notebook(app)
-notebook.pack(fill="both", expand=True, padx=24, pady=(14, 18))
-diagnostics_tab = tk.Frame(notebook, bg="#141019")
-setup_tab = tk.Frame(notebook, bg="#141019")
-notebook.add(diagnostics_tab, text="Diagnostics")
-notebook.add(setup_tab, text="Setup Changes")
-comparison_tab = tk.Frame(notebook, bg="#141019")
-notebook.add(comparison_tab, text="Lap Comparison")
-label(comparison_tab, "WHERE AM I LOSING TIME?", 17, "#c084fc").pack(fill="x", pady=(7, 5))
-label(comparison_tab, "Uses iRacing track sectors when available; timing is checked before reporting.", 10).pack(fill="x")
-comparison_text = tk.Text(comparison_tab, height=15, wrap="word", bg="#21172b", fg="#ede9fe",
-                          insertbackground="white", relief="flat", font=("Consolas", 11), padx=12, pady=10)
-comparison_text.pack(fill="both", expand=True)
-comparison_text.configure(state="disabled")
-
-label(diagnostics_tab, "LIVE DIAGNOSTICS", 17, "#c084fc").pack(fill="x", pady=(7, 5))
-diagnostic_text = tk.Text(
-    diagnostics_tab, height=12, wrap="word", bg="#21172b",
-    fg="#ede9fe", insertbackground="white", relief="flat",
-    font=("Consolas", 10), padx=12, pady=10
-)
-diagnostic_text.pack(fill="both", expand=True)
-diagnostic_text.configure(state="disabled")
-label(setup_tab, "GARAGE / SETUP ENGINEER", 16, "#c084fc").pack(fill="x", pady=(6, 2))
-label(
-    setup_tab,
-    "Live iRacing garage values beside proposed adjustments (where supported).",
-    10,
-).pack(fill="x")
-setup_sheet_status = label(
-    setup_tab,
-    "Current = iRacing SDK setup values. Suggested = proposed trial value when supported.",
-    10, "#c084fc",
-)
-setup_sheet_status.pack(fill="x", pady=(4, 8))
-
-garage_workspace = tk.Frame(setup_tab, bg="#141019")
-garage_workspace.pack(fill="both", expand=True)
-garage_tabs = ttk.Notebook(garage_workspace)
-garage_tabs.pack(side="left", fill="both", expand=True)
-recommendation_panel = tk.Frame(
-    garage_workspace, bg="#21172b", width=305, highlightbackground="#813cc4",
-    highlightthickness=1,
-)
-recommendation_panel.pack(side="right", fill="y", padx=(12, 0))
-recommendation_panel.pack_propagate(False)
-tk.Label(
-    recommendation_panel, text="SETUP RECOMMENDATION",
-    bg="#482062", fg="white", anchor="w",
-    font=("Segoe UI", 11, "bold"), padx=12, pady=12,
-).pack(fill="x")
-summary_text = tk.Text(
-    recommendation_panel, wrap="word", bg="#21172b", fg="#e9e0f4",
-    insertbackground="white", font=("Segoe UI", 10), padx=12,
-    pady=12, relief="flat", width=30,
-)
-summary_text.pack(fill="both", expand=True)
-summary_text.configure(state="disabled")
-
-
-# Garage-style sheet with section bars and side-by-side actual/proposed values.
-garage_pages = {}
-for tab_title in TABS:
-    panel = tk.Frame(garage_tabs, bg="#141019")
-    garage_tabs.add(panel, text=tab_title.title() if tab_title != "TIRES / AERO" else "Tires / Aero")
-    top_bar = tk.Frame(panel, bg="#6e22a8", height=5)
-    top_bar.pack(fill="x", pady=(3, 6))
-    top_bar.pack_propagate(False)
-    headers = tk.Frame(panel, bg="#141019")
-    headers.pack(fill="x", padx=6)
-    for heading, fraction in (("SETTING / CORNER", 3), ("CURRENT", 2), ("SUGGESTED", 2)):
-        header = tk.Label(
-            headers, text=heading, font=("Segoe UI", 9, "bold"),
-            fg="#d7cfe0", bg="#141019", anchor="w",
-        )
-        header.pack(side="left", fill="x", expand=True, padx=(4, 0))
-    outer = tk.Frame(panel, bg="#141019")
-    outer.pack(fill="both", expand=True, padx=6)
-    canvas = tk.Canvas(outer, bg="#141019", highlightthickness=0, bd=0)
-    scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-    inner = tk.Frame(canvas, bg="#141019")
-    canvas_window = canvas.create_window((0, 0), window=inner, anchor="nw")
-    inner.bind("<Configure>", lambda e, c=canvas: c.configure(scrollregion=c.bbox("all")))
-    canvas.bind("<Configure>", lambda e, c=canvas, w=canvas_window: c.itemconfigure(w, width=e.width))
-    canvas.configure(yscrollcommand=scrollbar.set)
-    canvas.pack(side="left", fill="both", expand=True)
-    scrollbar.pack(side="right", fill="y")
-    garage_pages[tab_title] = inner
+# Build the approved dashboard rather than embedding a notebook in the old layout.
+ui = Dashboard(app, VERSION)
+status = ui.status
+car = ui.car
+track = ui.track
+metrics = ui.metrics
+controls = ui.controls
+info = ui.info
+bar = ui.bar
+diagnostic_text = ui.diagnostic_text
+comparison_text = ui.comparison_text
+setup_text = ui.setup_text
+advisor_text = ui.advisor_text
+setup_sheet_status = ui.setup_sheet_status
 garage_sheet_identity = None
-
-
-engineer_pane = tk.Frame(garage_tabs, bg="#141019")
-garage_tabs.add(engineer_pane, text="Engineer")
-setup_text = tk.Text(
-    engineer_pane, height=10, wrap="word", bg="#21172b",
-    fg="#ede9fe", insertbackground="white", relief="flat",
-    font=("Segoe UI", 10), padx=12, pady=10,
-)
-setup_text.pack(fill="both", expand=True, pady=(7, 3))
-
-advice_pane = tk.Frame(garage_tabs, bg="#141019")
-garage_tabs.add(advice_pane, text="Smart Advisor")
-label(
-    advice_pane,
-    "Automatic corner analysis and setup testing plan. No feedback, downloads or internet needed.",
-    10,
-).pack(fill="x", pady=(7, 4))
-advisor_text = tk.Text(
-    advice_pane, height=10, wrap="word", bg="#21172b", fg="#ede9fe",
-    relief="flat", font=("Segoe UI", 10), padx=12, pady=10,
-)
-advisor_text.pack(fill="both", expand=True, pady=(6, 6))
 
 record = False
 session = ""
@@ -286,11 +170,6 @@ def check_updates():
 
 
 ttk.Button(bar, text="Check updates", command=check_updates).pack(side="left", padx=5)
-label(
-    app,
-    "Automatic corner observations are provisional. No automatic garage adjustments.",
-    11,
-).pack(fill="x", padx=24, pady=20)
 
 
 def show_text(widget, message):
@@ -348,12 +227,10 @@ def refresh_diagnostics():
 
 
 def refresh_garage_sheet(force=False):
-    """Reflect actual garage values from SDK, not guesses or placeholder numbers."""
+    """Present actual iRacing CarSetup values beside cautious proposals."""
     global garage_sheet_identity
     setup = latest.get("setup") if latest else None
     findings, _ = corner_analyzer.findings()
-    # CarSetup can update separately from telemetry samples. Avoid redrawing
-    # dozens of Tk widgets 10x/second.
     try:
         digest = json.dumps(
             [setup, findings], sort_keys=True, default=str, ensure_ascii=False
@@ -364,64 +241,16 @@ def refresh_garage_sheet(force=False):
         return
     garage_sheet_identity = digest
     groups = suggested_rows(setup, findings)
-    for tab_title, parent in garage_pages.items():
-        for child in parent.winfo_children():
-            child.destroy()
-        items = groups[tab_title]
-        if not items:
-            text_value = (
-                "Waiting for CarSetup values from iRacing.\n"
-                "Open the Garage for this car, then check here again.\n"
-                "If iRacing doesn't expose this section, no numerical values "
-                "can be read safely."
-            ) if not isinstance(setup, dict) else (
-                "No adjustable values were exposed for this section in the current car."
-            )
-            tk.Label(
-                parent, text=text_value, justify="left", anchor="w",
-                wraplength=640, bg="#141019", fg="#bdb1c9",
-                font=("Segoe UI", 10), pady=12,
-            ).pack(fill="x", padx=10)
-            continue
-        previous_section = None
-        for item in items:
-            if item["section"] != previous_section:
-                previous_section = item["section"]
-                tk.Label(
-                    parent, text=previous_section.upper(),
-                    bg="#38333d", fg="#ffffff", anchor="w",
-                    font=("Segoe UI", 9, "bold"), padx=10, pady=4,
-                ).pack(fill="x", pady=(8, 3))
-            proposed = item["suggested"] != item["current"]
-            line = tk.Frame(parent, bg="#281f2e" if proposed else "#1e1924")
-            line.pack(fill="x", pady=1)
-            widths = (27, 17, 22)
-            values = (item["label"], item["current"], item["suggested"])
-            for j, value in enumerate(values):
-                tk.Label(
-                    line, text=value,
-                    font=("Segoe UI", 10, "bold" if j == 2 and proposed else "normal"),
-                    bg="#281f2e" if proposed else "#1e1924",
-                    fg=("#86efac" if proposed and j == 2 else "#e8dff0"),
-                    anchor="w", justify="left", width=widths[j],
-                    wraplength=(240 if j == 0 else 200), padx=7, pady=4,
-                ).pack(side="left", fill="x", expand=(j == 0))
-            if item["reason"]:
-                tk.Label(
-                    parent, text="  ↳ " + item["reason"],
-                    bg="#281f2e", fg="#d6b2ec",
-                    anchor="w", justify="left",
-                    font=("Segoe UI", 9), padx=8, pady=3,
-                ).pack(fill="x")
+    ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
-    if total == 0:
+    if total:
         setup_sheet_status.configure(
-            text="No current setup values exposed by iRacing. Numbers will appear when available."
+            text=f"{total} garage values from iRacing   •   {proposed} proposed test changes"
         )
     else:
         setup_sheet_status.configure(
-            text=f"{total} current garage fields read from iRacing | "
-                 f"{proposed} provisional changes displayed"
+            text="Current garage values unavailable in this session. "
+                 "Missing values are displayed as —, never invented."
         )
 
 
@@ -429,50 +258,18 @@ def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     findings, _ = corner_analyzer.findings()
-    lines = [
-        "CAR: " + verified_car(name) + "   |   TRACK: " + str(current_track),
-        "",
-        "SETUP CHANGES TO TEST",
-    ]
-    if findings:
-        for i, finding in enumerate(findings[:5], 1):
-            lines.append(
-                f"{i}. {finding['area']} > {finding['setting']}  "
-                f"(near {finding['pct']}% lap; {finding['votes']}/{finding['laps']} laps)"
-            )
-    else:
-        lines.append("No supported adjustment yet. Drive repeated clean laps.")
-    lines.extend([
-        "", "Read CURRENT and SUGGESTED values in the garage tabs.",
-        "Save baseline setup, test ONE highlighted change at a time, "
-        "run 3-5 comparable laps, and compare sector times.",
-        "Not all garage adjustments have a known legal numerical increment.",
-    ])
-    show_text(setup_text, "\n".join(lines))
-    summary = [
-        "LATEST ANALYSIS", "",
-        f"Car: {verified_car(name)}",
-        f"Track: {current_track}", "",
-        "KEY CHANGES", "",
-    ]
-    if findings:
-        for finding in findings[:4]:
-            summary.append(
-                f"• {finding['setting']}\n"
-                f"  Near {finding['pct']:.1f}% lap; seen {finding['votes']}/{finding['laps']} laps\n"
-            )
-    else:
-        summary.append("No verified changes yet.\nDrive at least two full clean laps.")
-    summary.extend([
-        "", "NEXT STEP", "",
-        "Check the Current → Suggested values on the left.",
-        "", "Test one proposed change at a time and compare clean laps.",
-        "", "The app never edits the iRacing garage automatically.",
-    ])
-    show_text(summary_text, "\n".join(summary))
+    ui.update_recommendation(findings, name, current_track)
     refresh_garage_sheet()
-
-
+    notes = [
+        "GARAGE / SETUP ENGINEER",
+        "Car: " + verified_car(name),
+        "Track: " + str(current_track),
+        "",
+        "Save baseline before making setup changes.",
+        "Test one proposed change at a time with several clean laps.",
+        "iRacing's current values appear only if exposed by the SDK.",
+    ]
+    show_text(setup_text, "\n".join(notes))
 
 
 def refresh_smart_advisor():
