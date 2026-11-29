@@ -22,7 +22,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py lap_analysis.py
+        run: python -m py_compile main.py lap_analysis.py lap_time.py
       - name: Run lap analysis tests
         run: python -m unittest -v test_lap_analysis.py
       - name: Build portable executable
