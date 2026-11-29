@@ -395,5 +395,18 @@ def close():
 
 
 app.protocol("WM_DELETE_WINDOW", close)
+if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
+    # Exercise the real GUI, its page navigation, and a representative sheet
+    # before building the executable on the Windows CI worker.
+    def _ui_smoke():
+        try:
+            ui.show_page("Lap Analysis")
+            ui.show_page("Setup Engineer")
+            ui.show_sheet("Tires")
+            ui.show_sheet("Setup Sheet")
+            refresh_garage_sheet(force=True)
+        finally:
+            close()
+    app.after(700, _ui_smoke)
 tick()
 app.mainloop()
