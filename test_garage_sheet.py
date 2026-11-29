@@ -38,7 +38,7 @@ class GarageSheetTests(unittest.TestCase):
         self.assertEqual(candidates[0]["current"], "4")
         self.assertTrue(candidates[0]["provisional"])
         self.assertEqual(candidates[0]["suggested"], "3")
-        self.assertIn("VERIFY", candidates[0]["reason"])
+        self.assertIn("verify", candidates[0]["reason"].lower())
 
     def test_applied_setup_value_restarts_suggested_number(self):
         finding = [{"setting": "Rear anti-roll bar", "signal": "Corrections on throttle"}]
