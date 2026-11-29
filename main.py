@@ -25,7 +25,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.6-beta"
+VERSION = "0.8.0-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -231,7 +231,7 @@ def check_updates():
         if not messagebox.askyesno(
             "Install Race Engineer update?",
             f"Found {update['tag']} on the official GitHub release page.\n\n"
-            "Download the Windows executable, check its GitHub SHA-256 checksum, "
+            "Download a compatible patch when possible, verify SHA-256 checksums, "
             "close Race Engineer and relaunch the new version?\n\n"
             "Your local telemetry and settings will be preserved.",
         ):
