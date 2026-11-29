@@ -56,7 +56,8 @@ class DynamicsAnalyzer:
         speed = number(values.get("Speed"))
         if speed is None or speed < 5:
             return False
-        snapshot = {key: number(values.get(key)) for key in OPTIONAL_CHANNELS}
+        snapshot = {key: number(values.get(key)) if (available is None or key in self.available) else None
+                    for key in OPTIONAL_CHANNELS}
         snapshot.update({key: number(values.get(key)) for key in (
             "Speed", "Throttle", "Brake", "LatAccel", "LongAccel", "YawRate",
         )})
@@ -154,7 +155,8 @@ class DynamicsAnalyzer:
         lines.extend([
             "", "INTERPRETATION / LIMITS",
             "High shock velocity, large deflection, or wheel-speed mismatch",
-            "can flag an area to investigate, but cannot prove bottoming,",
+            "Shock deflection range is NOT available bump travel or proof of bottoming.",
+            "These values can flag areas to investigate, but cannot prove bottoming,",
             "wheelspin, handling balance or an incorrect garage setting.",
             "A larger adjustment is only an experiment when the car's legal",
             "garage increments, range and direction are verified.",
