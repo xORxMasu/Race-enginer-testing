@@ -1,5 +1,20 @@
 import unittest
 from lap_analysis import LapAnalyzer
+from lap_time import format_lap_time
+
+
+class LapTimeFormattingTests(unittest.TestCase):
+    def test_common_race_time(self):
+        self.assertEqual(format_lap_time(82.885), "1:22.885")
+        self.assertEqual(format_lap_time(85), "1:25.000")
+        self.assertEqual(format_lap_time(122.009), "2:02.009")
+
+    def test_rounding_over_boundary(self):
+        self.assertEqual(format_lap_time(59.9997), "1:00.000")
+
+    def test_missing_values(self):
+        self.assertEqual(format_lap_time(None), "—")
+        self.assertEqual(format_lap_time(-1), "—")
 
 
 class LapAnalyzerTests(unittest.TestCase):
