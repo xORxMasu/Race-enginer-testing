@@ -7,7 +7,7 @@ legal steps; all other proposed controls use readable directional guidance.
 import re
 
 TABS = ("TIRES / AERO", "CHASSIS", "DAMPERS", "DRIVETRAIN", "OTHER")
-SKIP_LEAVES = {"SetupName", "Notes", "Comment", "FileName"}
+SKIP_LEAVES = {"SetupName", "Notes", "Comment", "FileName", "UpdateCount", "Version"}
 
 
 def flatten_setup(obj, path=(), depth=0):
@@ -66,33 +66,68 @@ def rows_from_setup(setup):
     return result
 
 
+def _field_is(path, *pieces):
+    compact = re.sub(r"[^a-z0-9]", "", " ".join(path).lower())
+    return any(re.sub(r"[^a-z0-9]", "", part.lower()) in compact for part in pieces)
+
+
+def _integer_click(value):
+    """Only a bare integral count may support a +/-1 trial.
+
+    Length, stiffness or physical ARB values do not define the allowed step.
+    Even with an integer, the direction that softens the bar is not guaranteed.
+    """
+    match = re.fullmatch(r"\s*(\d{1,3})\s*", str(value))
+    return int(match.group(1)) if match else None
+
+
+def _numerical_proposal(row, finding):
+    setting = str(finding.get("setting", "")).lower()
+    signal = str(finding.get("signal", "")).lower()
+    path = row["path"]
+
+    if setting in ("rear anti-roll bar", "front anti-roll bar"):
+        end = "rear" if setting.startswith("rear") else "front"
+        if not (_field_is(path, "arb", "antiroll") and _field_is(path, end)):
+            return None
+        value = _integer_click(row["current"])
+        if value is not None and value > 0:
+            # Counts without known garage ordering can be displayed numerically,
+            # but must NOT be described as a confirmed softer adjustment.
+            return (
+                str(value - 1),
+                "One-count decrease trial; VERIFY whether lower = softer and valid step."
+            )
+        return ("Check softer option", "Current value is not a numbered click or valid step is unknown.")
+
+    if setting == "brake bias" and _field_is(path, "brakebias", "brakebalance", "brakepressurebias"):
+        match = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)\s*%\s*", row["current"])
+        if match and "braking" in signal:
+            current = float(match.group(1))
+            proposed = current + 0.1
+            if 0 <= proposed <= 100:
+                return (
+                    f"{proposed:.1f}%",
+                    "Provisional +0.1 percentage-point test; confirm this garage step is allowed."
+                )
+        return ("Verify available step", "Brake bias value or legal step unavailable.")
+
+    # No invented numeric target for a continuous setting with unknown legal range.
+    return None
+
+
 def suggested_rows(setup, findings):
     groups = rows_from_setup(setup)
-    # A setup test is proposed only where a matching real CarSetup field exists.
-    # Exact garage steps vary by vehicle. Only brake bias with percent units gets
-    # a provisional numerical trial target. ARB values use a directional message.
-    candidates = list(findings or [])
-    for finding in candidates[:5]:
-        wanted = str(finding.get("setting", "")).lower()
-        signal = str(finding.get("signal", "")).lower()
+    # Display only the highest-ranked experiment per actual garage field.
+    # New current CarSetup values automatically become the starting point.
+    for finding in list(findings or [])[:8]:
         for group in groups.values():
             for row in group:
-                path = " ".join(row["path"]).lower()
                 if row["reason"]:
                     continue
-                if wanted == "brake bias" and any(x in path for x in ("brakebias", "brakepressurebias", "brakebalance")):
-                    m = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)\s*%\s*", row["current"])
-                    if m and ("during braking" in signal):
-                        value = float(m.group(1))
-                        trial = round(value + 0.1, 2)
-                        if 0 <= trial <= 100:
-                            row["suggested"] = f"{trial:g}%"
-                            row["reason"] = "Provisional +0.1 percentage-point brake bias test; verify garage step."
-                            row["provisional"] = True
-                elif wanted == "rear anti-roll bar" and ("rear" in path and
-                      any(token in path for token in ("arb", "antiroll", "anti-roll"))):
-                    row["suggested"] = "1 available step softer"
-                    row["reason"] = "Exact numeric step/ordering not exposed by SDK."
+                proposal = _numerical_proposal(row, finding)
+                if proposal:
+                    row["suggested"], row["reason"] = proposal
                     row["provisional"] = True
     return groups
 
