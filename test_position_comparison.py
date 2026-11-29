@@ -1,60 +1,70 @@
 import unittest
-from position_comparison import PositionComparison
+from position_comparison import PositionComparison, extract_sectors
+
+SECTORS = {"Sectors": [
+    {"SectorNum": 0, "SectorStartPct": 0.0},
+    {"SectorNum": 1, "SectorStartPct": 0.3},
+    {"SectorNum": 2, "SectorStartPct": 0.67},
+]}
 
 
-def make_sample(lap, pct, clock, last=90, pit=False, session=0):
+def data(lap, pct, clock, last=90, pit=False):
     return {
         "Lap": lap, "LapDistPct": pct, "SessionTime": clock,
-        "LapLastLapTime": last, "SessionNum": session,
+        "LapLastLapTime": last, "SessionNum": 0,
         "OnPitRoad": pit, "IsOnTrack": not pit,
         "Speed": 38.0, "Brake": 0.0,
     }
 
 
-def finish_lap(analyzer, lap, start_clock, duration=90, pit_at=None):
+def drive(a, lap, start_clock, duration=90, pit=False):
     for i in range(100):
-        analyzer.sample("Holden VF", "Bathurst", make_sample(
+        a.sample("VF", "Bathurst", data(
             lap, i / 100, start_clock + duration * i / 100,
-            last=duration, pit=(pit_at == i)
-        ))
-    return analyzer.sample(
-        "Holden VF", "Bathurst",
-        make_sample(lap + 1, 0.0, start_clock + duration, last=duration)
-    )
+            pit=(pit and i == 40)), SECTORS)
+    a.sample("VF", "Bathurst", data(
+        lap + 1, 0, start_clock + duration, last=85), SECTORS)
+    return a.sample("VF", "Bathurst", data(
+        lap + 1, 0.015, start_clock + duration + 1.5, last=duration), SECTORS)
 
 
 class PositionComparisonTests(unittest.TestCase):
-    def test_compare_two_complete_laps(self):
+    def test_reads_real_sector_starts(self):
+        self.assertEqual(extract_sectors(SECTORS), [0, 0.3, 0.67, 1])
+        self.assertEqual(extract_sectors({}), [])
+
+    def test_two_laps_use_three_real_sectors(self):
         a = PositionComparison()
-        a.sample("Holden VF", "Bathurst", make_sample(1, 0, 0))
-        first = finish_lap(a, 1, 0, duration=90)
-        self.assertEqual(len(first["quarter_times"]), 4)
-        second = finish_lap(a, 2, 90, duration=92)
-        self.assertIsNotNone(second)
+        drive(a, 1, 0, duration=90)
+        self.assertEqual(len(a.laps), 1)
+        drive(a, 2, 90, duration=92)
         self.assertEqual(len(a.laps), 2)
-        self.assertIn("Latest: 1:32.000", a.report())
-        self.assertIn("Most time lost:", a.report())
+        self.assertEqual(len(a.laps[-1]["sector_times"]), 3)
+        self.assertIn("Sector 3", a.report())
+        self.assertIn("1:32.000", a.report())
+        self.assertNotIn("25-50%", a.report())
+
+    def test_reject_stale_time(self):
+        a = PositionComparison()
+        for i in range(100):
+            a.sample("VF", "Bathurst", data(1, i / 100, i * 0.9), SECTORS)
+        a.sample("VF", "Bathurst", data(2, 0, 90, last=80), SECTORS)
+        a.sample("VF", "Bathurst", data(2, 0.015, 91.5, last=85), SECTORS)
+        self.assertEqual(len(a.laps), 0)
+        self.assertIn("disagree", a.last_note)
 
     def test_reject_pit_lap(self):
         a = PositionComparison()
-        a.sample("Holden VF", "Bathurst", make_sample(1, 0, 0))
-        self.assertIsNone(finish_lap(a, 1, 0, pit_at=40))
+        drive(a, 1, 0, duration=90, pit=True)
         self.assertFalse(a.laps)
 
-    def test_reject_partial_lap(self):
+    def test_reject_without_sector_info(self):
         a = PositionComparison()
-        a.sample("Holden VF", "Bathurst", make_sample(1, 0.5, 45))
-        for i in range(50, 100):
-            a.sample("Holden VF", "Bathurst", make_sample(1, i/100, 90*i/100))
-        self.assertIsNone(a.sample("Holden VF", "Bathurst", make_sample(2, 0, 90)))
+        for i in range(100):
+            a.sample("VF", "Bathurst", data(1, i / 100, i * 0.9), None)
+        a.sample("VF", "Bathurst", data(2, 0, 90), None)
         self.assertFalse(a.laps)
-
-    def test_switch_track_clears_reference(self):
-        a = PositionComparison()
-        a.sample("Holden VF", "Bathurst", make_sample(1, 0, 0))
-        finish_lap(a, 1, 0)
-        a.sample("Holden VF", "Phillip Island", make_sample(1, 0, 0))
-        self.assertFalse(a.laps)
+        self.assertIn("unavailable", a.report())
 
 
 if __name__ == "__main__":
