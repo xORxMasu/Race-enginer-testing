@@ -18,9 +18,10 @@ from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
 from garage_sheet import suggested_rows, summarize_sheet
 from dashboard_ui import Dashboard
+from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.1-beta"
+VERSION = "0.7.2-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -50,6 +51,7 @@ def label(parent, text, size=12, color="#eee7f7"):
 
 # Build the approved dashboard rather than embedding a notebook in the old layout.
 ui = Dashboard(app, VERSION)
+PREFS_PATH = ROOT / "preferences.json"
 status = ui.status
 car = ui.car
 track = ui.track
@@ -63,6 +65,16 @@ setup_text = ui.setup_text
 advisor_text = ui.advisor_text
 setup_sheet_status = ui.setup_sheet_status
 garage_sheet_identity = None
+
+def load_units():
+    try:
+        with PREFS_PATH.open("r", encoding="utf-8") as prefs:
+            saved = json.load(prefs)
+        return "US" if saved.get("units") == "US" else "Metric"
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "Metric"
+
+unit_system = load_units()
 
 record = False
 session = ""
@@ -90,6 +102,40 @@ def read(key):
         return ir[key]
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def current_units():
+    return ui.units.get()
+
+
+def update_units(selected):
+    global unit_system, garage_sheet_identity
+    unit_system = "US" if selected == "US" else "Metric"
+    try:
+        PREFS_PATH.write_text(json.dumps({"units": unit_system}, indent=2), encoding="utf-8")
+    except OSError:
+        messagebox.showwarning("Display units", "Could not save unit preference. It will reset at next launch.")
+    garage_sheet_identity = None
+    refresh_diagnostics()
+    refresh_garage_sheet(force=True)
+    if latest:
+        refresh_live_header(latest.get("telemetry") or {})
+
+
+def refresh_live_header(vals):
+    metrics.configure(
+        text=f"{speed_from_mps(vals.get('Speed'), current_units())}    |    "
+             f"Gear {vals.get('Gear')}    |    {fmt(vals.get('RPM'))} RPM"
+    )
+    controls.configure(
+        text=f"Throttle {fmt(vals.get('Throttle'), 100)}%    "
+             f"Brake {fmt(vals.get('Brake'), 100)}%    "
+             f"Fuel {fuel_from_liters(vals.get('FuelLevel'), current_units())}    "
+             f"Lap {vals.get('Lap')}"
+    )
+
+
+ui.configure_units(unit_system, update_units)
 
 
 def fmt(value, scale=1):
@@ -191,7 +237,7 @@ def refresh_diagnostics():
         "Track: " + str(latest.get("track") or "Unknown"),
         "Car identifier: " + str(latest.get("car_path") or "Unknown"),
         "",
-        "Speed: " + fmt(v.get("Speed"), 3.6) + " km/h",
+        "Speed: " + speed_from_mps(v.get("Speed"), current_units()),
         "RPM: " + fmt(v.get("RPM")),
         "Gear: " + str(v.get("Gear")),
         "Throttle: " + fmt(v.get("Throttle"), 100) + "%",
@@ -199,14 +245,14 @@ def refresh_diagnostics():
         "Steering angle: " + fmt(v.get("SteeringWheelAngle")) + " rad",
         "Yaw rate: " + fmt(v.get("YawRate")) + " rad/s",
         "Lateral acceleration: " + fmt(v.get("LatAccel")) + " m/s2",
-        "Fuel: " + fmt(v.get("FuelLevel")) + " L",
+        "Fuel: " + fuel_from_liters(v.get("FuelLevel"), current_units()),
         "Lap: " + str(v.get("Lap")),
         "Last lap (SDK): " + format_lap_time(v.get("LapLastLapTime")),
         "Best lap (SDK): " + format_lap_time(v.get("LapBestLapTime")),
         "Recorded samples this stint: " + str(count),
         "",
         "AUTOMATIC LAP ANALYSIS",
-        analyzer.summary(),
+        unitized_lap_summary(analyzer.summary(), current_units()),
         "",
         corner_analyzer.report(),
         "",
@@ -221,7 +267,7 @@ def refresh_diagnostics():
         temps = [v.get(corner + "tempC" + pos) for pos in ("L", "M", "R")]
         if any(isinstance(t, (int, float)) for t in temps):
             lines.append(corner + " tire temperature L/M/R: " +
-                         " / ".join(fmt(t) for t in temps) + " C")
+                         " / ".join(temperature_from_c(t, current_units()) for t in temps))
     show_text(diagnostic_text, "\n".join(lines))
     show_text(comparison_text, position_analyzer.report())
 
@@ -281,7 +327,7 @@ def refresh_smart_advisor():
         + corner_analyzer.report() + "\n\n"
         + corner_analyzer.plan() + "\n\n"
         "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
-        "LAP CONSISTENCY\n" + analyzer.summary() + "\n\n"
+        "LAP CONSISTENCY\n" + unitized_lap_summary(analyzer.summary(), current_units()) + "\n\n"
         "LIMITATION\nA corner can show different symptoms on different laps. "
         "The analyzer reports repeatable observed steering activity, not an "
         "unverified claim of mechanical oversteer or understeer. "
@@ -333,11 +379,7 @@ def tick():
             status.configure(text="Connected to iRacing", fg="#86efac")
             car.configure(text="Car: " + name)
             track.configure(text="Track: " + location)
-            metrics.configure(text=f"{fmt(vals['Speed'], 3.6)} km/h    |    Gear {vals['Gear']}    |    {fmt(vals['RPM'])} RPM")
-            controls.configure(
-                text=f"Throttle {fmt(vals['Throttle'], 100)}%    Brake {fmt(vals['Brake'], 100)}%"
-                f"    Fuel {fmt(vals['FuelLevel'])} L    Lap {vals['Lap']}"
-            )
+            refresh_live_header(vals)
             corner_completed = corner_analyzer.sample(name, location, vals)
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
@@ -397,6 +439,11 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
     # before building the executable on the Windows CI worker.
     def _ui_smoke():
         try:
+            ui.show_page("Settings")
+            ui.units.set("US")
+            ui._units_changed()
+            ui.units.set("Metric")
+            ui._units_changed()
             ui.show_page("Lap Analysis")
             ui.show_page("Setup Engineer")
             ui.show_sheet("Tires")
