@@ -297,47 +297,43 @@ def show_text(widget, message):
 
 
 def refresh_diagnostics():
-    if not latest:
-        show_text(diagnostic_text, "Waiting for live iRacing telemetry.\n\n"
-                  "Open a test session to view car, track, sensors and available setup information.\n"
-                  "No file export is required.")
-        return
-    v = latest.get("telemetry") or {}
-    lines = [
-        "Vehicle: " + str(latest.get("car") or "Unknown"),
-        "Track: " + str(latest.get("track") or "Unknown"),
-        "Car identifier: " + str(latest.get("car_path") or "Unknown"),
-        "",
-        "Speed: " + speed_from_mps(v.get("Speed"), current_units()),
-        "RPM: " + fmt(v.get("RPM")),
-        "Gear: " + str(v.get("Gear")),
-        "Throttle: " + fmt(v.get("Throttle"), 100) + "%",
-        "Brake: " + fmt(v.get("Brake"), 100) + "%",
-        "Steering angle: " + fmt(v.get("SteeringWheelAngle")) + " rad",
-        "Yaw rate: " + fmt(v.get("YawRate")) + " rad/s",
-        "Lateral acceleration: " + fmt(v.get("LatAccel")) + " m/s2",
-        "Fuel: " + fuel_from_liters(v.get("FuelLevel"), current_units()),
-        "Lap: " + str(v.get("Lap")),
-        "Last lap (SDK): " + format_lap_time(v.get("LapLastLapTime")),
-        "Best lap (SDK): " + format_lap_time(v.get("LapBestLapTime")),
-        "Recorded samples this stint: " + str(count),
-        "",
-        "LIVE SENSOR DIAGNOSTICS",
-        "For driving coaching, use Driver Analysis.",
-        "For track sectors and landmarks, use Track Guide.",
-        "",
-        "Available telemetry fields: " + str(len(latest.get("available_variables") or [])),
-        "Garage setup: " + ("Reported by SDK" if latest.get("setup") is not None else
-                             "Not exposed in this session"),
-        "",
-        "Tire and setup values can be unavailable depending on car/session.",
-        "The current beta does not automatically diagnose understeer or oversteer.",
-    ]
-    for corner in ("LF", "RF", "LR", "RR"):
-        temps = [v.get(corner + "tempC" + pos) for pos in ("L", "M", "R")]
-        if any(isinstance(t, (int, float)) for t in temps):
-            lines.append(corner + " tire temperature L/M/R: " +
-                         " / ".join(temperature_from_c(t, current_units()) for t in temps))
+    """Lap Analysis is for historical pace and sectors, not generic sensor dumps."""
+    laps = list(analyzer.recent)
+    lines = ["LAP ANALYSIS — VALIDATED CLEAN LAPS", ""]
+    if latest:
+        lines.extend([
+            "Car: " + str(latest.get("car") or "Unknown"),
+            "Track: " + str(latest.get("track") or "Unknown"),
+            "",
+        ])
+    if not laps:
+        lines.extend([
+            "No completed clean laps in this session yet.",
+            "Drive two full clean laps to build your comparison.",
+            analyzer.last_timing_note or "",
+        ])
+    else:
+        times = [lap["time"] for lap in laps]
+        best = min(times)
+        mean = sum(times) / len(times)
+        lines.extend([
+            f"Clean laps: {len(laps)}",
+            "Fastest: " + format_lap_time(best),
+            "Average: " + format_lap_time(mean),
+            "",
+            "LAP          TIME             GAP TO BEST",
+        ])
+        for lap in laps:
+            lines.append(
+                f"{lap['lap']!s:<12} "
+                f"{format_lap_time(lap['time']):<16} "
+                f"{lap['time'] - best:+.3f}s"
+            )
+        lines.extend([
+            "", "Review lap-time trends here.",
+            "For pedal technique, use Driver Analysis.",
+            "For the sector layout and track position, use Track Guide.",
+        ])
     show_text(diagnostic_text, "\n".join(lines))
     show_text(comparison_text, position_analyzer.report())
 
@@ -474,7 +470,7 @@ def refresh_smart_advisor():
         "",
         "No automatic garage writes or guaranteed time gains.",
     ])
-    show_text(advisor_text, "\\n".join(lines))
+    show_text(advisor_text, "\n".join(lines))
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
