@@ -18,6 +18,7 @@ class SetupPlan:
 
     def __init__(self):
         self.identity = None
+        self.mode = "Fine Tuning"
         self.pinned_findings = []
         self.pinned_targets = {}
         self.garage_active = False
@@ -25,6 +26,23 @@ class SetupPlan:
         self.clean_laps_since_change = 0
         self.reviewed_settings = set()
         self.note = "Drive clean laps to receive a setup plan."
+
+    def set_mode(self, mode):
+        if mode not in ("Build Setup", "Fine Tuning"):
+            raise ValueError("Unknown setup analysis mode")
+        if mode == self.mode:
+            return True
+        if self.garage_active or self.pending_new_laps:
+            return False
+        self.mode = mode
+        self.pinned_findings = []
+        self.pinned_targets = {}
+        self.note = (
+            "Build Setup: evaluate larger provisional experiments with supporting evidence."
+            if mode == "Build Setup" else
+            "Fine Tuning: use small controlled steps around an established baseline."
+        )
+        return True
 
     @staticmethod
     def finding_key(finding):
@@ -66,7 +84,7 @@ class SetupPlan:
             return
         self.pinned_findings = [chosen]
         self.pinned_targets = {}
-        groups = suggested_rows(setup, self.pinned_findings)
+        groups = suggested_rows(setup, self.pinned_findings, mode=self.mode)
         self.pinned_targets = {
             tuple(row["path"]): {
                 "target": row["suggested"],
@@ -174,7 +192,7 @@ class SetupPlan:
     def rows(self, setup, live_findings):
         selected = self.findings(live_findings)
         groups = suggested_rows(
-            setup, selected if not (self.garage_active or self.pending_new_laps) else []
+            setup, selected if not (self.garage_active or self.pending_new_laps) else [], mode=self.mode
         )
         if not (self.garage_active or self.pending_new_laps):
             return groups
