@@ -22,9 +22,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py release_packaging.py
+        run: python -m py_compile main.py driver_analysis.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py release_packaging.py
       - name: Unit tests and package tests
-        run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py test_release_packaging.py
+        run: python -m unittest -v test_driver_analysis.py test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py test_release_packaging.py
       - name: Smoke test actual dashboard UI
         run: python main.py
         env:
