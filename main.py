@@ -27,7 +27,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.8.8-beta"
+VERSION = "0.8.9-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -322,10 +322,9 @@ def refresh_diagnostics():
         "Best lap (SDK): " + format_lap_time(v.get("LapBestLapTime")),
         "Recorded samples this stint: " + str(count),
         "",
-        "AUTOMATIC LAP ANALYSIS",
-        unitized_lap_summary(analyzer.summary(), current_units()),
-        "",
-        corner_analyzer.report(),
+        "LIVE SENSOR DIAGNOSTICS",
+        "For driving coaching, use Driver Analysis.",
+        "For track sectors and landmarks, use Track Guide.",
         "",
         "Available telemetry fields: " + str(len(latest.get("available_variables") or [])),
         "Garage setup: " + ("Reported by SDK" if latest.get("setup") is not None else
@@ -381,8 +380,14 @@ def refresh_setup(*_args):
     live_findings, _ = corner_analyzer.findings()
     findings = setup_plan.findings(live_findings)
     ui.update_recommendation(findings, name, current_track)
-    if setup_plan.garage_active or setup_plan.pending_new_laps:
-        ui.expected_value.configure(text=setup_plan.note)
+    ui.plan_status.configure(text=setup_plan.note)
+    ui.next_setup_button.configure(
+        state="normal" if (
+            not setup_plan.garage_active
+            and not setup_plan.pending_new_laps
+            and (setup_plan.pinned_findings or setup_plan.available(live_findings))
+        ) else "disabled"
+    )
     refresh_garage_sheet()
     notes = [
         "GARAGE / SETUP ENGINEER",
@@ -421,24 +426,55 @@ def refresh_track_guide():
     ui.render_track_guide(data, guide_report(data))
 
 
+def next_setup_suggestion():
+    live_findings, _ = corner_analyzer.findings()
+    if setup_plan.skip_current(live_findings, latest.get("setup") if latest else None):
+        refresh_setup()
+        refresh_smart_advisor()
+
+
+ui.next_setup_button.configure(command=next_setup_suggestion)
+
+
 def refresh_smart_advisor():
     name = latest.get("car") if latest else None
-    message = (
-        "AUTOMATIC TELEMETRY ADVISOR — FREE / OFFLINE\n\n"
-        "CAR: " + verified_car(name) + "\n"
-        "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
-        + setup_tracker.report() + "\n\n"
-        + "SETUP PLAN STATUS\n" + setup_plan.note + "\n\n"
-        + corner_analyzer.report() + "\n\n"
-        + corner_analyzer.plan() + "\n\n"
-        "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
-        "LAP CONSISTENCY\n" + unitized_lap_summary(analyzer.summary(), current_units()) + "\n\n"
-        "LIMITATION\nA corner can show different symptoms on different laps. "
-        "The analyzer reports repeatable observed steering activity, not an "
-        "unverified claim of mechanical oversteer or understeer. "
-        "Consider multiple changes as a testing queue, not as one setup to apply."
-    )
-    show_text(advisor_text, message)
+    findings, evidence_note = corner_analyzer.findings()
+    selected = setup_plan.findings(findings)
+    lines = [
+        "SETUP ENGINEER — EXPERIMENT QUEUE",
+        "Car: " + verified_car(name),
+        "Track: " + str(latest.get("track", "Not connected") if latest else "Not connected"),
+        "",
+        "NEXT ACTION",
+        setup_plan.note,
+        "",
+        "GARAGE CHANGES DETECTED",
+        setup_tracker.report(),
+        "",
+        "CURRENT PRIORITY",
+    ]
+    if selected:
+        item = selected[0]
+        lines.extend([
+            str(item["setting"]) + " • near " + f"{item['pct']:.1f}%" + " lap",
+            str(item.get("signal", "Repeatable observation")),
+            str(item.get("action", "Review this adjustment before a trial.")),
+            "",
+            "Avoid simultaneous changes; compare matched clean laps.",
+        ])
+    else:
+        lines.append(evidence_note or "No new telemetry-supported change available.")
+    remaining = setup_plan.available(findings)
+    lines.extend([
+        "", "QUEUE",
+        f"Other unreviewed setup areas: {max(0, len({item.get('setting') for item in remaining}) - (1 if selected else 0))}",
+        f"Reviewed this session: {len(setup_plan.reviewed_settings)}",
+        "Use Next supported suggestion to skip an experiment, or change",
+        "a setting and complete two clean laps to review the next one.",
+        "",
+        "No automatic garage writes or guaranteed time gains.",
+    ])
+    show_text(advisor_text, "\\n".join(lines))
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
@@ -523,11 +559,9 @@ def tick():
                 # Keep pinned Current -> Suggested rows visible throughout pit work.
                 refresh_garage_sheet()
             corner_completed = corner_analyzer.sample(name, location, vals)
-            if corner_completed and not in_garage:
+            if corner_completed and not in_garage and not setup_plan.pending_new_laps:
                 new_findings, _ = corner_analyzer.findings()
-                setup_plan.refresh_after_laps(
-                    new_findings, latest["setup"], len(corner_analyzer.recent)
-                )
+                setup_plan.refresh_after_laps(new_findings, latest["setup"], 0)
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, split_info)
             if corner_completed:
@@ -541,6 +575,12 @@ def tick():
                 refresh_driver_analysis()
                 refresh_track_guide()
             if completed_lap:
+                if setup_plan.pending_new_laps:
+                    new_findings, _ = corner_analyzer.findings()
+                    setup_plan.refresh_after_laps(
+                        new_findings, latest["setup"],
+                        setup_plan.clean_laps_since_change + 1,
+                    )
                 db.execute(
                     "INSERT INTO laps VALUES (?, ?, ?, ?)",
                     (time.time(), name, location, json.dumps(completed_lap)),
