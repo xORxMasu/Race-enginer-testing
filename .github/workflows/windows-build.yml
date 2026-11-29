@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency:
-  group: windows-installed-${{ github.ref }}
+  group: windows-installed-v2-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: write
