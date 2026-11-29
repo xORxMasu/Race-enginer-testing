@@ -13,8 +13,9 @@ from tkinter import messagebox, ttk
 
 import irsdk
 from lap_analysis import LapAnalyzer
+from lap_time import format_lap_time
 
-VERSION = "0.3.0-beta.1"
+VERSION = "0.3.1-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -242,7 +243,8 @@ def refresh_diagnostics():
         "Lateral acceleration: " + fmt(v.get("LatAccel")) + " m/s2",
         "Fuel: " + fmt(v.get("FuelLevel")) + " L",
         "Lap: " + str(v.get("Lap")),
-        "Lap time (last): " + fmt(v.get("LapLastLapTime")) + " s",
+        "Last lap (SDK): " + format_lap_time(v.get("LapLastLapTime")),
+        "Best lap (SDK): " + format_lap_time(v.get("LapBestLapTime")),
         "Recorded samples this stint: " + str(count),
         "",
         "AUTOMATIC LAP ANALYSIS",
