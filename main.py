@@ -19,12 +19,13 @@ from position_comparison import PositionComparison
 from auto_corner import CornerAnalyzer
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
+from setup_plan import SetupPlan
 from app_updater import get_update, download_verified, launch_install, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.7.4-beta"
+VERSION = "0.7.5-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -89,6 +90,7 @@ analyzer = LapAnalyzer()
 position_analyzer = PositionComparison()
 corner_analyzer = CornerAnalyzer()
 setup_tracker = SetupTracker()
+setup_plan = SetupPlan()
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -312,17 +314,20 @@ def refresh_garage_sheet(force=False):
     """Present actual iRacing CarSetup values beside cautious proposals."""
     global garage_sheet_identity
     setup = latest.get("setup") if latest else None
-    findings, _ = corner_analyzer.findings()
+    live_findings, _ = corner_analyzer.findings()
+    findings = setup_plan.findings(live_findings)
     try:
         digest = json.dumps(
-            [setup, findings], sort_keys=True, default=str, ensure_ascii=False
+            [setup, findings, setup_plan.garage_active,
+             setup_plan.pending_new_laps, setup_plan.note],
+            sort_keys=True, default=str, ensure_ascii=False
         )
     except (TypeError, ValueError):
         digest = str(time.time())
     if not force and digest == garage_sheet_identity:
         return
     garage_sheet_identity = digest
-    groups = suggested_rows(setup, findings)
+    groups = setup_plan.rows(setup, live_findings)
     ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
     if total:
@@ -340,10 +345,11 @@ def refresh_garage_sheet(force=False):
 def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
-    findings, _ = corner_analyzer.findings()
+    live_findings, _ = corner_analyzer.findings()
+    findings = setup_plan.findings(live_findings)
     ui.update_recommendation(findings, name, current_track)
-    if setup_tracker.revision:
-        ui.expected_value.configure(text=setup_tracker.last_notice + " Collect fresh clean laps before further changes.")
+    if setup_plan.garage_active or setup_plan.pending_new_laps:
+        ui.expected_value.configure(text=setup_plan.note)
     refresh_garage_sheet()
     notes = [
         "GARAGE / SETUP ENGINEER",
@@ -364,6 +370,7 @@ def refresh_smart_advisor():
         "CAR: " + verified_car(name) + "\n"
         "TRACK: " + str(latest.get("track", "Not connected") if latest else "Not connected") + "\n\n"
         + setup_tracker.report() + "\n\n"
+        + "SETUP PLAN STATUS\n" + setup_plan.note + "\n\n"
         + corner_analyzer.report() + "\n\n"
         + corner_analyzer.plan() + "\n\n"
         "SECTOR COMPARISON\n" + position_analyzer.report() + "\n\n"
@@ -420,19 +427,44 @@ def tick():
             car.configure(text="Car: " + name)
             track.configure(text="Track: " + location)
             refresh_live_header(vals)
+            setup_plan.reset_identity((name, location, vals.get("SessionNum")))
+            in_garage = vals.get("IsOnTrack") is not True or vals.get("OnPitRoad") is True
+            before_findings, _ = corner_analyzer.findings()
+            if in_garage:
+                setup_plan.enter_garage(before_findings, latest["setup"])
             setup_changed = setup_tracker.sample(
                 name, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
-                # Do not compare telemetry recorded with different setups.
-                corner_analyzer.new_setup_baseline()
-                analyzer.reset()
-                analyzer.recent.clear()
-                position_analyzer.reset()
-                position_analyzer.laps.clear()
+                # Display and pin the plan first. Garage changes can occur before
+                # the driver has had time to read or apply the suggested settings.
+                setup_plan.applied_change()
+                if not in_garage:
+                    corner_analyzer.new_setup_baseline()
+                    analyzer.reset()
+                    analyzer.recent.clear()
+                    position_analyzer.reset()
+                    position_analyzer.laps.clear()
                 refresh_setup()
                 refresh_smart_advisor()
+            if not in_garage and setup_plan.garage_active:
+                if setup_plan.leave_garage():
+                    corner_analyzer.new_setup_baseline()
+                    analyzer.reset()
+                    analyzer.recent.clear()
+                    position_analyzer.reset()
+                    position_analyzer.laps.clear()
+                refresh_setup()
+                refresh_smart_advisor()
+            elif in_garage and setup_plan.pinned_findings:
+                # Keep pinned Current -> Suggested rows visible throughout pit work.
+                refresh_garage_sheet()
             corner_completed = corner_analyzer.sample(name, location, vals)
+            if corner_completed and not in_garage:
+                new_findings, _ = corner_analyzer.findings()
+                setup_plan.refresh_after_laps(
+                    new_findings, latest["setup"], len(corner_analyzer.recent)
+                )
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, read("SplitTimeInfo"))
             if corner_completed:
