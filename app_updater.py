@@ -98,15 +98,17 @@ def current_executable():
     if os.name != "nt" or not getattr(sys, "frozen", False):
         raise UpdateError("Automatic install works only from the packaged Windows RaceEngineer.exe.")
     target = Path(sys.executable).resolve()
-    if target.name.lower() != ASSET_NAME.lower():
-        raise UpdateError("The running file is not named RaceEngineer.exe.")
+    if target.suffix.lower() != ".exe":
+        raise UpdateError("The application path is not a Windows .exe.")
     return target
 
 
 def download_verified(update, progress=None):
     """Downloads to same directory as current exe, ready for replacement."""
     target = current_executable()
-    staged = target.with_name("RaceEngineer.update.exe")
+    staging_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    staged = staging_dir / "RaceEngineer.update.exe"
     try:
         req = urllib.request.Request(
             update["url"], headers={"User-Agent": "RaceEngineer-Updater/1"}
@@ -130,12 +132,14 @@ def download_verified(update, progress=None):
         if total != update["size"] or digest.hexdigest().lower() != update["sha256"]:
             raise UpdateError("Download checksum or size did not match GitHub's release metadata.")
         return staged
-    except Exception:
+    except Exception as exc:
         try:
             staged.unlink(missing_ok=True)
         except OSError:
             pass
-        raise
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"Could not download or save update: {exc}") from exc
 
 
 # The installer is intentionally narrow and only acts on the two fixed file paths.
@@ -182,12 +186,13 @@ try {
 def launch_install(staged):
     target = current_executable()
     staged = Path(staged).resolve()
-    if staged != target.with_name("RaceEngineer.update.exe") or not staged.is_file():
+    staging_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer" / "updates"
+    if staged != (staging_dir / "RaceEngineer.update.exe").resolve() or not staged.is_file():
         raise UpdateError("Cannot install an unexpected update file.")
     script_dir = Path(tempfile.mkdtemp(prefix="race-engineer-update-"))
     script = script_dir / "install.ps1"
     script.write_text(_INSTALL_SCRIPT, encoding="utf-8-sig")
-    log_file = target.parent / "RaceEngineer-update-error.txt"
+    log_file = staging_dir / "RaceEngineer-update-error.txt"
     try:
         subprocess.Popen(
             [
