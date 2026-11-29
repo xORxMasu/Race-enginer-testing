@@ -194,14 +194,14 @@ def check_updates():
             return
         if messagebox.askyesno(
             "Race Engineer update",
-            f"Version {newest} is available. Open the verified GitHub Release to download it?\\n\\n"
+            f"Version {newest} is available. Open the verified GitHub Release to download it?\n\n"
             "Close Race Engineer before replacing its executable."
         ):
             webbrowser.open(release.get("html_url") or RELEASES_URL)
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
         messagebox.showwarning(
             "Race Engineer updates",
-            "Could not contact GitHub for updates. Check your internet connection.\\n" + str(exc)
+            "Could not contact GitHub for updates. Check your internet connection.\n" + str(exc)
         )
 
 
@@ -222,8 +222,8 @@ def show_text(widget, message):
 
 def refresh_diagnostics():
     if not latest:
-        show_text(diagnostic_text, "Waiting for live iRacing telemetry.\\n\\n"
-                  "Open a test session to view car, track, sensors and available setup information.\\n"
+        show_text(diagnostic_text, "Waiting for live iRacing telemetry.\n\n"
+                  "Open a test session to view car, track, sensors and available setup information.\n"
                   "No file export is required.")
         return
     v = latest.get("telemetry") or {}
@@ -260,7 +260,7 @@ def refresh_diagnostics():
         if any(isinstance(t, (int, float)) for t in temps):
             lines.append(corner + " tire temperature L/M/R: " +
                          " / ".join(fmt(t) for t in temps) + " C")
-    show_text(diagnostic_text, "\\n".join(lines))
+    show_text(diagnostic_text, "\n".join(lines))
 
 
 def refresh_setup(*_args):
@@ -300,14 +300,14 @@ def refresh_setup(*_args):
         ),
     }
     displayed = (
-        "CURRENT CAR: " + name + "\\n\\n"
-        "FEEDBACK: " + chosen + "\\n\\n"
-        "STARTING RECOMMENDATION\\n" + suggestions.get(chosen, "") + "\\n\\n"
-        "Make one change at a time and compare several clean laps.\\n"
+        "CURRENT CAR: " + name + "\n\n"
+        "FEEDBACK: " + chosen + "\n\n"
+        "STARTING RECOMMENDATION\n" + suggestions.get(chosen, "") + "\n\n"
+        "Make one change at a time and compare several clean laps.\n"
         "This is driver-feedback guidance, NOT an automated car-specific diagnosis. "
         "Check which settings actually exist for the VF Commodore or FG Falcon."
     )
-    displayed += "\\n\\nAUTOMATIC TELEMETRY OBSERVATIONS\\n" + analyzer.notes()
+    displayed += "\n\nAUTOMATIC TELEMETRY OBSERVATIONS\n" + analyzer.notes()
     show_text(setup_text, displayed)
 
 
