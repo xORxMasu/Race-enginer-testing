@@ -22,7 +22,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py local_ai.py
+        run: python -m py_compile main.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py cloud_ai.py
       - name: Run lap analysis tests
         run: python -m unittest -v test_lap_analysis.py test_position_comparison.py test_setup_engine.py
       - name: Build portable executable
