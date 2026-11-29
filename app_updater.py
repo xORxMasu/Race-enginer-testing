@@ -272,7 +272,8 @@ try {
     if ($Kind -eq "patch") {
         Copy-Item -Path (Join-Path $install "*") -Destination $stage -Recurse -Force
     }
-    Expand-Archive -LiteralPath $Archive -DestinationPath $stage -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
     $manifest = Get-Content -LiteralPath $ManifestFile -Raw | ConvertFrom-Json
     $wanted = @{}
     foreach ($item in $manifest.files.PSObject.Properties) {
