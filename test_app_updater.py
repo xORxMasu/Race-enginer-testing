@@ -1,4 +1,9 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import app_updater
 from app_updater import (
     version_key, valid_asset, select_update, validate_manifest,
     UpdateError, REPO, MANIFEST_ASSET, PATCH_ASSET, FULL_ASSET,
@@ -56,6 +61,31 @@ class UpdateTests(unittest.TestCase):
         invalid = {**valid, "files": {"../RaceEngineer.exe": {"sha256": "a" * 64, "size": 100}}}
         with self.assertRaises(UpdateError):
             validate_manifest(invalid, "0.8.1-beta")
+
+    def test_portable_executable_is_rejected_before_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "RaceEngineer.exe"
+            exe.write_bytes(b"old portable exe")
+            with patch.object(app_updater, "current_executable", return_value=exe):
+                with self.assertRaises(UpdateError) as error:
+                    app_updater.require_installed_application()
+                self.assertIn(str(exe), str(error.exception))
+                self.assertIn("Start Menu", str(error.exception))
+
+    def test_valid_installer_in_custom_folder_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "My Custom Racing Tools"
+            folder.mkdir()
+            exe = folder / "RaceEngineer.exe"
+            exe.write_bytes(b"application")
+            (folder / "Uninstall.exe").write_bytes(b"uninstaller")
+            (folder / MANIFEST_ASSET).write_text(
+                json.dumps({"version": "0.8.2-beta", "schema": 1}), encoding="utf-8"
+            )
+            with patch.object(app_updater, "current_executable", return_value=exe):
+                target, version = app_updater.require_installed_application()
+                self.assertEqual(target, exe)
+                self.assertEqual(version, "0.8.2-beta")
 
     def test_unknown_version_rejected(self):
         with self.assertRaises(UpdateError):
