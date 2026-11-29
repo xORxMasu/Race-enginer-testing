@@ -14,8 +14,9 @@ from tkinter import messagebox, ttk
 import irsdk
 from lap_analysis import LapAnalyzer
 from lap_time import format_lap_time
+from position_comparison import PositionComparison
 
-VERSION = "0.3.1-beta.1"
+VERSION = "0.4.0-beta.1"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -66,6 +67,14 @@ diagnostics_tab = tk.Frame(notebook, bg="#141019")
 setup_tab = tk.Frame(notebook, bg="#141019")
 notebook.add(diagnostics_tab, text="Diagnostics")
 notebook.add(setup_tab, text="Setup Changes")
+comparison_tab = tk.Frame(notebook, bg="#141019")
+notebook.add(comparison_tab, text="Lap Comparison")
+label(comparison_tab, "WHERE AM I LOSING TIME?", 17, "#c084fc").pack(fill="x", pady=(7, 5))
+label(comparison_tab, "Compares four equal-distance track ranges; not named corners or official sectors.", 10).pack(fill="x")
+comparison_text = tk.Text(comparison_tab, height=15, wrap="word", bg="#21172b", fg="#ede9fe",
+                          insertbackground="white", relief="flat", font=("Consolas", 11), padx=12, pady=10)
+comparison_text.pack(fill="both", expand=True)
+comparison_text.configure(state="disabled")
 
 label(diagnostics_tab, "LIVE DIAGNOSTICS", 17, "#c084fc").pack(fill="x", pady=(7, 5))
 diagnostic_text = tk.Text(
@@ -110,6 +119,7 @@ last_commit = 0
 last_try = 0
 count = 0
 analyzer = LapAnalyzer()
+position_analyzer = PositionComparison()
 keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
@@ -263,6 +273,7 @@ def refresh_diagnostics():
             lines.append(corner + " tire temperature L/M/R: " +
                          " / ".join(fmt(t) for t in temps) + " C")
     show_text(diagnostic_text, "\n".join(lines))
+    show_text(comparison_text, position_analyzer.report())
 
 
 def refresh_setup(*_args):
@@ -310,6 +321,7 @@ def refresh_setup(*_args):
         "Check which settings actually exist for the VF Commodore or FG Falcon."
     )
     displayed += "\n\nAUTOMATIC TELEMETRY OBSERVATIONS\n" + analyzer.notes()
+    displayed += "\n\nTRACK-POSITION COMPARISON\n" + position_analyzer.report()
     show_text(setup_text, displayed)
 
 
@@ -362,6 +374,9 @@ def tick():
                 f"    Fuel {fmt(vals['FuelLevel'])} L    Lap {vals['Lap']}"
             )
             completed_lap = analyzer.sample(name, location, vals)
+            completed_position_lap = position_analyzer.sample(name, location, vals)
+            if completed_position_lap:
+                refresh_setup()
             if completed_lap:
                 db.execute(
                     "INSERT INTO laps VALUES (?, ?, ?, ?)",
@@ -380,6 +395,7 @@ def tick():
                 last_commit = now
         else:
             analyzer.reset()
+            position_analyzer.reset()
             status.configure(text="Waiting for iRacing...", fg="#c084fc")
             car.configure(text="Car: —")
             track.configure(text="Track: —")
