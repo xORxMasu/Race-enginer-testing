@@ -132,7 +132,7 @@ garage_pages = {}
 for tab_title in TABS:
     panel = tk.Frame(garage_tabs, bg="#141019")
     garage_tabs.add(panel, text=tab_title.title() if tab_title != "TIRES / AERO" else "Tires / Aero")
-    top_bar = tk.Frame(panel, bg="#842b43", height=5)
+    top_bar = tk.Frame(panel, bg="#6e22a8", height=5)
     top_bar.pack(fill="x", pady=(3, 6))
     top_bar.pack_propagate(False)
     headers = tk.Frame(panel, bg="#141019")
