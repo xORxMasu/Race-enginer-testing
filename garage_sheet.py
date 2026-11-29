@@ -81,7 +81,7 @@ def _integer_click(value):
     return int(match.group(1)) if match else None
 
 
-def _numerical_proposal(row, finding):
+def _numerical_proposal(row, finding, mode="Fine Tuning"):
     setting = str(finding.get("setting", "")).lower()
     signal = str(finding.get("signal", "")).lower()
     path = row["path"]
@@ -92,11 +92,14 @@ def _numerical_proposal(row, finding):
             return None
         value = _integer_click(row["current"])
         if value is not None and value > 0:
-            # Counts without known garage ordering can be displayed numerically,
-            # but must NOT be described as a confirmed softer adjustment.
+            # A count is not a validated legal garage click scale. Propose a
+            # visibly provisional experiment, never infer softer from lower.
+            strong = finding.get("votes", 0) >= 3 and finding.get("laps", 0) >= 3
+            delta = min(value, 2 if mode == "Build Setup" and strong else 1)
             return (
-                str(value - 1),
-                "One-count decrease trial; VERIFY whether lower = softer and valid step."
+                str(value - delta),
+                f"Provisional {delta}-count decrease TEST; verify legal steps, "
+                "direction and range in this car's garage. Not guaranteed softer."
             )
         return ("Check softer option", "Current value is not a numbered click or valid step is unknown.")
 
@@ -104,11 +107,13 @@ def _numerical_proposal(row, finding):
         match = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)\s*%\s*", row["current"])
         if match and "braking" in signal:
             current = float(match.group(1))
-            proposed = current + 0.1
+            strong = finding.get("votes", 0) >= 3 and finding.get("laps", 0) >= 3
+            delta = 0.3 if mode == "Build Setup" and strong else 0.1
+            proposed = current + delta
             if 0 <= proposed <= 100:
                 return (
                     f"{proposed:.1f}%",
-                    "Provisional +0.1 percentage-point test; confirm this garage step is allowed."
+                    f"Provisional +{delta:.1f} percentage-point test; confirm allowed garage step and direction."
                 )
         return ("Verify available step", "Brake bias value or legal step unavailable.")
 
@@ -116,7 +121,7 @@ def _numerical_proposal(row, finding):
     return None
 
 
-def suggested_rows(setup, findings):
+def suggested_rows(setup, findings, mode="Fine Tuning"):
     groups = rows_from_setup(setup)
     # Display only the highest-ranked experiment per actual garage field.
     # New current CarSetup values automatically become the starting point.
@@ -125,7 +130,7 @@ def suggested_rows(setup, findings):
             for row in group:
                 if row["reason"]:
                     continue
-                proposal = _numerical_proposal(row, finding)
+                proposal = _numerical_proposal(row, finding, mode=mode)
                 if proposal:
                     row["suggested"], row["reason"] = proposal
                     row["provisional"] = True
