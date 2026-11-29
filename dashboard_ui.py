@@ -20,6 +20,7 @@ GREEN = "#7bf59f"
 PLACEHOLDERS = {
     "FRONT": ["Front Anti-Roll Bar", "Toe In", "Cross Weight", "Steering Ratio"],
     "BRAKES": ["Brake Bias", "Brake Pressure", "Brake Duct"],
+    "REAR": ["Rear Anti-Roll Bar", "Rear Ride Height"],
     "LEFT FRONT": ["Spring", "Ride Height", "Camber", "Caster"],
     "RIGHT FRONT": ["Spring", "Ride Height", "Camber", "Caster"],
     "LEFT REAR": ["Spring", "Ride Height", "Camber", "Toe In"],
@@ -33,7 +34,7 @@ PLACEHOLDERS = {
     "ADVANCED": ["Steering Ratio", "Fuel", "Weight Distribution"],
 }
 VIEWS = {
-    "Setup Sheet": ("FRONT", "BRAKES", "LEFT FRONT", "RIGHT FRONT", "LEFT REAR", "RIGHT REAR"),
+    "Setup Sheet": ("FRONT", "BRAKES", "LEFT FRONT", "RIGHT FRONT", "LEFT REAR", "RIGHT REAR", "REAR"),
     "Tires": ("LEFT FRONT TIRE", "RIGHT FRONT TIRE", "LEFT REAR TIRE", "RIGHT REAR TIRE"),
     "Aero": ("AERO",),
     "Drivetrain": ("DRIVETRAIN",),
@@ -67,7 +68,7 @@ def classify_garage_path(path):
     if any(x in compact for x in ("front", "antiroll", "arb", "crossweight", "steering")):
         return "FRONT"
     if "rear" in compact:
-        return "RIGHT REAR"
+        return "REAR"
     return "ADVANCED"
 
 
