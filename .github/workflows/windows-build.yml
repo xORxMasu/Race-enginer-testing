@@ -20,6 +20,8 @@ jobs:
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
         run: python -m py_compile main.py lap_analysis.py
+      - name: Run lap analysis tests
+        run: python -m unittest -v test_lap_analysis.py
       - name: Build portable executable
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RaceEngineer main.py
       - name: Upload test build
