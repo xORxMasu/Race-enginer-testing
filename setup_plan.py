@@ -9,13 +9,34 @@ from garage_sheet import suggested_rows
 
 
 class SetupPlan:
+    """Keep one experiment pinned and advance after fresh clean-lap evidence.
+
+    Recommendations are not independent setup changes to apply together.
+    Tested/skipped settings are tracked per car, track and session so a
+    recurring signal does not endlessly repeat the same experiment.
+    """
+
     def __init__(self):
         self.identity = None
         self.pinned_findings = []
         self.pinned_targets = {}
         self.garage_active = False
         self.pending_new_laps = False
+        self.clean_laps_since_change = 0
+        self.reviewed_settings = set()
         self.note = "Drive clean laps to receive a setup plan."
+
+    @staticmethod
+    def finding_key(finding):
+        """Avoid proposing the same hardware adjustment on every corner."""
+        return str(finding.get("setting", "")).strip().lower()
+
+    def available(self, findings):
+        return [
+            deepcopy(item) for item in list(findings or [])
+            if self.finding_key(item)
+            and self.finding_key(item) not in self.reviewed_settings
+        ]
 
     def reset_identity(self, identity):
         if identity != self.identity:
@@ -24,13 +45,27 @@ class SetupPlan:
             self.pinned_targets = {}
             self.garage_active = False
             self.pending_new_laps = False
+            self.clean_laps_since_change = 0
+            self.reviewed_settings = set()
             self.note = "Drive clean laps to receive a setup plan."
 
     def capture(self, findings, setup):
-        """Capture targets once, instead of chasing the live Current value."""
-        if self.garage_active or self.pending_new_laps or not findings:
+        """Pin only ONE prioritized experiment until the user tests/skips it."""
+        if self.garage_active or self.pending_new_laps:
             return
-        self.pinned_findings = deepcopy(list(findings))
+        choices = self.available(findings)
+        if not choices:
+            if self.reviewed_settings:
+                self.note = (
+                    "No additional untested, telemetry-supported setup suggestion. "
+                    "Review prior tests or collect fresh clean laps."
+                )
+            return
+        chosen = choices[0]
+        if self.pinned_findings and self.finding_key(self.pinned_findings[0]) == self.finding_key(chosen):
+            return
+        self.pinned_findings = [chosen]
+        self.pinned_targets = {}
         groups = suggested_rows(setup, self.pinned_findings)
         self.pinned_targets = {
             tuple(row["path"]): {
@@ -42,7 +77,8 @@ class SetupPlan:
             if row.get("reason") and row["suggested"] != row["current"]
         }
         self.note = (
-            "Setup plan ready. Suggestions are held steady while in the garage."
+            "NEXT EXPERIMENT: " + str(chosen.get("setting", "Review driving technique"))
+            + ". Test only one change, then compare clean laps."
         )
 
     def enter_garage(self, findings, setup):
@@ -51,60 +87,97 @@ class SetupPlan:
         self.garage_active = True
         if self.pinned_findings:
             self.note = (
-                "GARAGE PLAN LOCKED — suggestions remain visible while you "
-                "adjust your car. The Current column can update independently."
+                "GARAGE PLAN LOCKED — current suggestion stays visible while you "
+                "change settings. Return to track for two clean comparison laps."
             )
 
     def applied_change(self):
-        """Marks new garage settings without discarding the plan being tested."""
+        """Detected garage edits start a new evaluation window."""
+        if not self.pending_new_laps and self.pinned_findings:
+            self.reviewed_settings.add(self.finding_key(self.pinned_findings[0]))
         self.pending_new_laps = True
+        self.clean_laps_since_change = 0
         self.note = (
-            "Setup values changed. Original suggested target remains pinned. "
-            "Return to track and collect two clean laps for a new analysis."
+            "Setup change detected. Compare two NEW clean completed laps before "
+            "receiving the next supported recommendation."
         )
 
     def leave_garage(self):
-        """Returns whether a new applied setup requires fresh lap baselines."""
         if not self.garage_active:
             return False
         self.garage_active = False
         if self.pending_new_laps:
             self.note = (
-                "New setup on track. Previous plan stays visible until "
-                "two complete clean laps are analyzed."
+                "New setup on track. Previous target stays visible while "
+                "two clean comparison laps are collected (0/2)."
             )
             return True
         return False
 
     def refresh_after_laps(self, findings, setup, completed_laps):
+        """completed_laps is the count of NEW validated laps after the edit."""
         if self.garage_active:
             return False
         if self.pending_new_laps:
-            if completed_laps < 2:
+            self.clean_laps_since_change = max(
+                self.clean_laps_since_change, int(completed_laps)
+            )
+            if self.clean_laps_since_change < 2:
+                self.note = (
+                    "Collect clean comparison laps after setup change "
+                    f"({self.clean_laps_since_change}/2)."
+                )
                 return False
             self.pending_new_laps = False
             self.pinned_findings = []
             self.pinned_targets = {}
-            self.note = "New setup evaluated; building next recommendation."
-        if findings:
-            self.capture(findings, setup)
-        elif not self.pending_new_laps and not self.pinned_targets:
-            self.pinned_findings = []
+            self.note = "Two new clean laps completed. Checking for another supported experiment."
+        choices = self.available(findings)
+        if not self.pinned_findings and choices:
+            self.capture(choices, setup)
+        elif not choices and not self.pinned_findings:
+            self.note = (
+                "No additional supported setup change from current clean laps. "
+                "More evidence may be needed."
+            )
+        return True
+
+    def skip_current(self, findings, setup):
+        """Let the driver review the next item without making garage changes."""
+        if self.garage_active or self.pending_new_laps:
+            return False
+        if self.pinned_findings:
+            self.reviewed_settings.add(self.finding_key(self.pinned_findings[0]))
+        else:
+            options = self.available(findings)
+            if options:
+                self.reviewed_settings.add(self.finding_key(options[0]))
+            else:
+                return False
+        self.pinned_findings = []
+        self.pinned_targets = {}
+        self.capture(findings, setup)
+        if not self.pinned_findings:
+            self.note = (
+                "No more distinct, telemetry-supported suggestions to review. "
+                "Drive more clean laps or revisit your prior tests."
+            )
         return True
 
     def findings(self, live_findings):
-        if self.garage_active or self.pending_new_laps:
+        if self.pinned_findings:
             return deepcopy(self.pinned_findings)
-        return deepcopy(list(live_findings))
+        if self.garage_active or self.pending_new_laps:
+            return []
+        return self.available(live_findings)[:1]
 
     def rows(self, setup, live_findings):
         selected = self.findings(live_findings)
-        groups = suggested_rows(setup, selected if not (self.garage_active or self.pending_new_laps) else [])
+        groups = suggested_rows(
+            setup, selected if not (self.garage_active or self.pending_new_laps) else []
+        )
         if not (self.garage_active or self.pending_new_laps):
             return groups
-        # The Current column must show the newly applied value. Suggested
-        # continues showing the original trial target; if it already matches
-        # Current, label it as reached instead of proposing another step.
         for group in groups.values():
             for row in group:
                 target = self.pinned_targets.get(tuple(row["path"]))
