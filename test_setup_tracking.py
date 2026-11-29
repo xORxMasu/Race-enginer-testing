@@ -22,6 +22,26 @@ class SetupTrackingTests(unittest.TestCase):
         tracker.sample("VF", "Test", 0, one)
         self.assertFalse(tracker.sample("VF", "Test", 0, two))
 
+    def test_entering_garage_with_new_hot_tire_readings_not_a_setup_change(self):
+        tracker = SetupTracker()
+        first = {
+            "Chassis": {"Rear": {"ARB": "4"}},
+            "Tires": {"LeftFront": {"ColdPressure": "150 kPa",
+                                    "LastHotPressure": "165 kPa",
+                                    "LastTemps": "77 C"}},
+            "FuelLevel": "40 L",
+        }
+        garage = {
+            "Chassis": {"Rear": {"ARB": "4"}},
+            "Tires": {"LeftFront": {"ColdPressure": "150 kPa",
+                                    "LastHotPressure": "168 kPa",
+                                    "LastTemps": "86 C"}},
+            "FuelLevel": "39 L",
+        }
+        tracker.sample("VF", "Bathurst", 0, first)
+        self.assertFalse(tracker.sample("VF", "Bathurst", 0, garage))
+        self.assertEqual(tracker.revision, 0)
+
     def test_car_or_session_switch_is_not_edit(self):
         tracker = SetupTracker()
         tracker.sample("VF", "Test", 0, {"Front": {"ARB": "3"}})
