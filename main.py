@@ -20,12 +20,12 @@ from auto_corner import CornerAnalyzer
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
-from app_updater import get_update, download_verified, launch_install, UpdateError, RELEASES_PAGE
+from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.8.2-beta"
+VERSION = "0.8.3-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -179,8 +179,17 @@ ttk.Button(bar, text="Open data folder", command=lambda: os.startfile(ROOT)).pac
 
 
 def check_updates():
-    """Opt-in full Windows update: find, verify, stage, restart and replace."""
+    """Only offer in-app patches from a genuine Windows installation."""
     if updater_button.instate(["disabled"]):
+        return
+    try:
+        require_installed_application()
+    except UpdateError as exc:
+        if messagebox.askyesno(
+            "Open the installed Race Engineer",
+            str(exc) + "\n\nOpen official GitHub releases to get the Windows installer?",
+        ):
+            webbrowser.open(RELEASES_PAGE)
         return
     updater_button.configure(state="disabled", text="Checking...")
     info.configure(text="Checking official GitHub releases for updates...")
