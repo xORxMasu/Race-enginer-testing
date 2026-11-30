@@ -22,6 +22,31 @@ def live_coaching_status(car, telemetry, corner_analyzer, plan):
         pct = 0.0
     pct = max(0.0, min(1.0, pct))
     in_car = values.get("IsOnTrack") is True and values.get("OnPitRoad") is not True
+    def measured(key):
+        value = values.get(key)
+        try:
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    lat = measured("LatAccel")
+    speed = measured("Speed")
+    brake = measured("Brake")
+    throttle = measured("Throttle")
+    cornering = (
+        in_car and lat is not None and speed is not None
+        and abs(lat) >= 2.3 and speed >= 9.0
+    )
+    if not in_car:
+        phase = "Garage review"
+    elif not cornering:
+        phase = "Straight / transition (corner phase not detected)"
+    elif brake is not None and brake >= .12:
+        phase = "Braking / corner entry observed"
+    elif throttle is not None and throttle >= .45:
+        phase = "On-throttle corner exit observed"
+    else:
+        phase = "Steady / transitional cornering observed"
     live = (
         "ON TRACK — analyzing live corner / suspension signals"
         if in_car else "GARAGE — showing saved run evidence"
@@ -53,6 +78,7 @@ def live_coaching_status(car, telemetry, corner_analyzer, plan):
     return (
         f"{live}\n"
         f"Current lap distance: {pct * 100:.1f}%\n"
+        f"Current phase: {phase}\n"
         f"Complete clean corner traces: {clean}\n"
         f"{stage}"
     )
