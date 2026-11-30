@@ -23,6 +23,7 @@ from track_guide import guide_data, guide_report
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
+from live_setup_coach import live_coaching_status
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
@@ -511,6 +512,13 @@ def refresh_smart_advisor():
         "Car: " + verified_car(name),
         "Track: " + str(latest.get("track", "Not connected") if latest else "Not connected"),
         "",
+        "LIVE ANALYSIS",
+        live_coaching_status(
+            latest.get("car_path") or name if latest else None,
+            latest.get("telemetry") if latest else {},
+            corner_analyzer, setup_plan
+        ),
+        "",
         "NEXT ACTION",
         setup_plan.note,
         "Mode: " + setup_plan.mode,
@@ -607,7 +615,10 @@ def tick():
             track.configure(text="Track: " + location)
             refresh_live_header(vals)
             dynamics_analyzer.sample(name, location, vals, latest["available_variables"])
-            identity = (name, location, vals.get("SessionNum"))
+            # The SDK's CarPath is the stable vehicle identifier; the display
+            # name can differ from the internal 2014 V8 car name.
+            setup_car = driver.get("CarPath") or name
+            identity = (setup_car, location, vals.get("SessionNum"))
             if setup_plan.identity != identity:
                 experiment_before, experiment_after, experiment_changes = [], [], ()
             setup_plan.reset_identity(identity)
@@ -616,7 +627,7 @@ def tick():
             if in_garage:
                 setup_plan.enter_garage(before_findings, latest["setup"])
             setup_changed = setup_tracker.sample(
-                name, location, vals.get("SessionNum"), latest["setup"]
+                setup_car, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
                 experiment_before = list(analyzer.recent)
@@ -650,7 +661,10 @@ def tick():
             corner_completed = corner_analyzer.sample(name, location, vals)
             if corner_completed and not in_garage and not setup_plan.pending_new_laps:
                 new_findings, _ = corner_analyzer.findings()
-                setup_plan.refresh_after_laps(new_findings, latest["setup"], 0)
+                # Automatically pin supported findings during the live stint.
+                # One session is enough: the driver never has to export files
+                # or repeatedly return to the garage to request analysis.
+                setup_plan.capture(new_findings, latest["setup"])
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, split_info)
             if corner_completed:
@@ -710,6 +724,12 @@ def tick():
         refresh_diagnostics()
         if latest:
             refresh_garage_sheet()
+            if ui.frames["Setup Engineer"].winfo_manager():
+                # Update live progress while the car is on track, not only at
+                # lap boundaries. The current UI structure is unchanged.
+                refresh_smart_advisor()
+                if setup_plan.pinned_findings:
+                    refresh_setup()
         if ui.frames["Car Dynamics"].winfo_manager() or (ui.mode == "Evidence" and ui.frames["Setup Engineer"].winfo_manager()):
             refresh_dynamics()
         if ui.frames["Track Guide"].winfo_manager():
