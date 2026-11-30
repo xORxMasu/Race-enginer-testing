@@ -137,6 +137,7 @@ keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
     "SteeringWheelAngle", "YawRate", "LatAccel", "LongAccel",
+    "PlayerTrackSurface", "PlayerCarMyIncidentCount", "IsOnTrackCar",
     "FuelLevel", "LFtempCL", "LFtempCM", "LFtempCR",
     "RFtempCL", "RFtempCM", "RFtempCR", "LRtempCL",
     "LRtempCM", "LRtempCR", "RRtempCL", "RRtempCM",
@@ -735,7 +736,8 @@ def tick():
         if ui.frames["Track Guide"].winfo_manager():
             refresh_track_guide()
         tick._last_ui = now
-    app.after(100, tick)
+    # Sample the SDK up to 20 Hz. UI rendering stays throttled to 2 Hz.
+    app.after(50, tick)
 
 
 def close():
