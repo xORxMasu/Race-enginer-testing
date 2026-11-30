@@ -95,8 +95,8 @@ class SetupPlan:
             if row.get("reason") and row["suggested"] != row["current"]
         }
         self.note = (
-            "NEXT EXPERIMENT: " + str(chosen.get("setting", "Review driving technique"))
-            + ". Test only one change, then compare clean laps."
+            "NEXT INVESTIGATION: " + str(chosen.get("setting", "Review driving technique"))
+            + ". Confirm that an adjustment is available before any test."
         )
 
     def enter_garage(self, findings, setup):
@@ -105,8 +105,8 @@ class SetupPlan:
         self.garage_active = True
         if self.pinned_findings:
             self.note = (
-                "GARAGE PLAN LOCKED — current suggestion stays visible while you "
-                "change settings. Return to track for two clean comparison laps."
+                "GARAGE REVIEW LOCKED — inspect the highlighted field; do not apply "
+                "an unverified numerical change. Return to track if you change a legal setting."
             )
 
     def applied_change(self):
@@ -149,7 +149,7 @@ class SetupPlan:
             self.pending_new_laps = False
             self.pinned_findings = []
             self.pinned_targets = {}
-            self.note = "Two new clean laps completed. Checking for another supported experiment."
+            self.note = "Two new clean laps completed. Checking the next diagnostic investigation."
         choices = self.available(findings)
         if not self.pinned_findings and choices:
             self.capture(choices, setup)
