@@ -20,10 +20,10 @@ class PinnedPlanTests(unittest.TestCase):
         plan = SetupPlan()
         plan.reset_identity(("VF", "Bathurst", 0))
         plan.capture(FINDING, BASE_SETUP)
-        self.assertEqual(get_row(plan.rows(BASE_SETUP, FINDING))["suggested"], "3")
+        self.assertIn("Inspect only", get_row(plan.rows(BASE_SETUP, FINDING))["suggested"])
         plan.enter_garage(FINDING, BASE_SETUP)
         self.assertEqual(len(plan.findings([])), 1)
-        self.assertEqual(get_row(plan.rows(BASE_SETUP, []))["suggested"], "3")
+        self.assertIn("Inspect only", get_row(plan.rows(BASE_SETUP, []))["suggested"])
         self.assertTrue(plan.garage_active)
 
     def test_changing_value_does_not_move_target(self):
@@ -34,10 +34,10 @@ class PinnedPlanTests(unittest.TestCase):
         rows = plan.rows(CHANGED_SETUP, [])
         suggestion = get_row(rows)
         self.assertEqual(suggestion["current"], "3")
-        self.assertEqual(suggestion["suggested"], "3")
-        self.assertIn("Target reached", suggestion["reason"])
+        self.assertIn("Inspect only", suggestion["suggested"])
+        self.assertIn("Pinned plan", suggestion["reason"])
         self.assertTrue(plan.leave_garage())
-        self.assertEqual(get_row(plan.rows(CHANGED_SETUP, []))["suggested"], "3")
+        self.assertIn("Inspect only", get_row(plan.rows(CHANGED_SETUP, []))["suggested"])
 
     def test_refresh_only_after_two_clean_laps(self):
         plan = SetupPlan()
@@ -46,7 +46,7 @@ class PinnedPlanTests(unittest.TestCase):
         plan.applied_change()
         self.assertTrue(plan.leave_garage())
         self.assertFalse(plan.refresh_after_laps([], CHANGED_SETUP, 1))
-        self.assertEqual(get_row(plan.rows(CHANGED_SETUP, []))["suggested"], "3")
+        self.assertIn("Inspect only", get_row(plan.rows(CHANGED_SETUP, []))["suggested"])
         self.assertTrue(plan.refresh_after_laps([], CHANGED_SETUP, 2))
         self.assertFalse(plan.pending_new_laps)
         self.assertEqual(plan.findings([]), [])
@@ -92,7 +92,7 @@ class PinnedPlanTests(unittest.TestCase):
         self.assertTrue(plan.refresh_after_laps(choices, CHANGED_SETUP, 2))
         self.assertEqual(plan.findings(choices)[0]["setting"], "Brake bias")
         self.assertEqual(plan.clean_laps_since_change, 2)
-        self.assertIn("NEXT EXPERIMENT", plan.note)
+        self.assertIn("NEXT INVESTIGATION", plan.note)
 
     def test_no_new_evidence_does_not_repeat_adjustment(self):
         plan = SetupPlan()
