@@ -143,6 +143,7 @@ def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
         if not candidates:
             continue
         _, _, row = min(candidates, key=lambda item: (item[0], item[1]))
+        row["diagnostic_topic"] = str(finding.get("setting", "")).strip().lower()
         row["suggested"] = "Inspect only — no verified target"
         row["reason"] = (
             "Diagnostic candidate based on " + str(finding.get("signal", "observed behavior"))
