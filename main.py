@@ -458,7 +458,7 @@ def refresh_setup(*_args):
     notes = [
         "GARAGE / SETUP ENGINEER",
         "Mode: " + setup_plan.mode,
-        "Car: " + verified_car(name),
+        "Car: " + verified_car((latest.get("car_path") or name) if latest else name),
         "Track: " + str(current_track),
         "",
         "Save baseline before making setup changes.",
@@ -510,7 +510,7 @@ def refresh_smart_advisor():
     selected = setup_plan.findings(findings)
     lines = [
         "SETUP ENGINEER — EXPERIMENT QUEUE",
-        "Car: " + verified_car(name),
+        "Car: " + verified_car((latest.get("car_path") or name) if latest else name),
         "Track: " + str(latest.get("track", "Not connected") if latest else "Not connected"),
         "",
         "LIVE ANALYSIS",
