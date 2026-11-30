@@ -113,6 +113,7 @@ class SetupPlan:
                 "target": row["suggested"],
                 "reason": row["reason"],
                 "original": row["current"],
+                "topic": row.get("diagnostic_topic"),
             }
             for group in groups.values() for row in group
             if row.get("reason") and row["suggested"] != row["current"]
@@ -134,23 +135,43 @@ class SetupPlan:
                 "an unverified numerical change. Return to track if you change a legal setting."
             )
 
-    def applied_change(self):
-        """Detected garage edits start a new evaluation window."""
-        if not self.pending_new_laps and self.pinned_findings:
-            current = self.pinned_findings[0]
-            self.reviewed_settings.add(self.finding_key(current))
+    def applied_change(self, changes=None):
+        """Record an actual garage edit, without falsely assigning improvement.
+
+        When SDK change paths are available, only a field matching a pinned
+        investigation is considered tested. Unrelated edits do not consume
+        the suggestion. No numeric setup advice is generated here.
+        """
+        changed_paths = set()
+        if changes is not None:
+            for item in changes:
+                if isinstance(item, (tuple, list)) and item:
+                    changed_paths.add(tuple(str(item[0]).split("/")))
+        matched = [
+            detail for path, detail in self.pinned_targets.items()
+            if path in changed_paths
+        ] if changes is not None else []
+        # Older direct callers can omit changes; do not silently claim that
+        # a specific pinned setup target was the user's actual modification.
+        topic = next((x.get("topic") for x in matched if x.get("topic")), None)
+        if not self.pending_new_laps:
+            if topic:
+                self.reviewed_settings.add(topic)
             self.review_history.append({
                 "car": self.identity[0] if self.identity else None,
                 "track": self.identity[1] if self.identity else None,
-                "topic": self.finding_key(current),
-                "state": "garage_change_detected_unverified_attribution",
+                "topic": topic or "unattributed garage edit",
+                "state": (
+                    "matching_garage_change_detected_outcome_unverified"
+                    if topic else "unattributed_garage_change_detected"
+                ),
                 "mode": self.mode,
             })
         self.pending_new_laps = True
         self.clean_laps_since_change = 0
         self.note = (
             "Setup change detected. Compare two NEW clean completed laps before "
-            "receiving the next supported recommendation."
+            "receiving the next supported investigation."
         )
 
     def leave_garage(self):
