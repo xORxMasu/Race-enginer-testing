@@ -1,50 +1,122 @@
-"""Evidence-backed capabilities for the two 2014 legacy V8 Supercars.
+"""Conservative field classification for legacy V8 Supercars.
 
-Documented historically does NOT imply enabled in today's garage, open
-session, or legal at a particular value. CarSetup is a snapshot, not the
-min/max/options schema. Do not generate numeric targets from this module.
+Historical iRacing documentation supports setup *families*, not a current
+per-car table of legal garage values. The SDK's CarSetup snapshot is not an
+editable-controls schema. Only a separately captured, validated legal-options
+profile could authorize numeric suggestions.
 """
 import re
+from dataclasses import dataclass
 
 SOURCES = (
     "https://www.iracing.com/2016-season-3-release-notes/",
-    "https://www.iracing.com/2016-season-4-release-notes/",
     "https://www.iracing.com/commodores-garage-18-implementing-bump-stop/",
 )
 
-# Source evidence applies to both legacy cars. Name/leaf matching is
-# deliberately conservative; unrecognized or read-only fields stay blocked.
+KNOWN_CARS = {
+    "holden_vf_2014": "2014 Holden VF Commodore",
+    "ford_fg_2014": "2014 Ford FG Falcon",
+}
+
+# Historical documentation is evidence of a *system*, never evidence that a
+# given row is editable in a current iRacing build or session.
 DOCUMENTED = {
-    "spring": ("springrate", "springstiffness", "spring"),
-    "spring perch": ("springperch", "perchoffset", "shockcollar"),
+    "spring": ("springrate", "springstiffness"),
+    "spring perch": ("springperchoffset", "perchoffset"),
     "damper length": ("damperlength", "shocklength"),
     "bump stop": ("bumpstopgap", "bumprubbergap"),
-    "damping": ("bumpstiff", "reboundstiff", "bumpdamping", "rebounddamping"),
+    "damping": ("bumpstiffness", "reboundstiffness", "bumpdamping", "rebounddamping"),
     "drop gears": ("dropgear", "gearpair"),
 }
-# Garage report fields that are values/results, not controls.
+# Additional *possible* controls. They remain unverified, even on the
+# intended cars, until explicit legal garage values are captured.
+POSSIBLE = {
+    "anti-roll bar": ("arb", "antirollbar"),
+    "toe": ("toe", "toein", "toeout"),
+    "camber": ("camber",),
+    "caster": ("caster",),
+    "brake bias": ("brakebias", "brakebalance"),
+    "tire pressure": ("coldpressure", "startingpressure"),
+    "differential": ("diffpreload", "differentialpreload"),
+    "aero": ("wingangle", "rearwing"),
+}
+# Displayed measurements are NOT directly actionable controls. This list
+# intentionally does not ban all generic 'pressure' or 'spring' values.
 OBSERVATIONS = (
     "last", "temp", "wear", "hotpressure", "rideheight", "crossweight",
     "cornerweight", "deflection", "velocity", "load", "travel",
+    "rideheight", "bumpstopengagement",
 )
 
+def _compact(value):
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
 def car_id(name):
-    text = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
-    if ("holden" in text or "commodore" in text) and "vf" in text:
+    text = _compact(name)
+    # Avoid classifying any similarly named modern vehicle as a legacy car.
+    if "vf" in text and ("holden" in text or "commodore" in text):
         return "holden_vf_2014"
-    if ("ford" in text or "falcon" in text) and "fg" in text and "fg01" not in text:
+    if "fg" in text and ("ford" in text or "falcon" in text):
         return "ford_fg_2014"
     return None
 
 def field_evidence(car, path):
-    """Return documented family or unknown; never assert editability."""
+    """Describe evidence only; never imply a numeric adjustment is safe."""
     if not car_id(car) or not path:
         return {"status": "unsupported", "family": None, "legal_values": None}
-    leaf = re.sub(r"[^a-z0-9]", "", str(path[-1]).lower())
-    if not leaf or any(word in leaf for word in OBSERVATIONS):
+    leaf = _compact(path[-1])
+    if not leaf or any(term in leaf for term in OBSERVATIONS):
         return {"status": "measurement_or_unknown", "family": None, "legal_values": None}
-    for family, names in DOCUMENTED.items():
-        if any(name == leaf or leaf.endswith(name) for name in names):
+    for family, aliases in DOCUMENTED.items():
+        if leaf in aliases:
             return {"status": "historically_documented_live_unverified",
                     "family": family, "legal_values": None}
+    for family, aliases in POSSIBLE.items():
+        if leaf in aliases:
+            return {"status": "unverified", "family": family, "legal_values": None}
     return {"status": "unverified", "family": None, "legal_values": None}
+
+
+@dataclass(frozen=True)
+class GarageOption:
+    path: tuple
+    values: tuple
+    origin: str
+
+def validated_options(car, car_setup, options, *, open_setup=False):
+    """Validate manually captured options without granting implied editability.
+
+    This is an *offline verifier* for future observed garage profiles. A
+    verified current session is required by callers before numeric use.
+    'options' is mapping of full field path -> documented selectable values.
+    Neither CarSetup alone nor this function authorizes a recommendation.
+    """
+    if not car_id(car) or not open_setup or not isinstance(car_setup, dict):
+        return ()
+    if not isinstance(options, (tuple, list)):
+        return ()
+    from garage_sheet import flatten_setup
+    current = dict(flatten_setup(car_setup))
+    result = []
+    for entry in options:
+        if not isinstance(entry, dict):
+            continue
+        path = entry.get("path")
+        choices = entry.get("values")
+        if not isinstance(path, (tuple, list)) or not isinstance(choices, (tuple, list)):
+            continue
+        path = tuple(str(p) for p in path)
+        if not path or path not in current or len(choices) < 2:
+            continue
+        if field_evidence(car, path)["status"] == "measurement_or_unknown":
+            continue
+        if len(set(map(str, choices))) != len(choices):
+            continue
+        if str(current[path]) not in tuple(map(str, choices)):
+            continue
+        # Captured screenshot/manual-origin records must be reviewed; we only
+        # admit explicit user-verified current-session evidence.
+        if entry.get("origin") != "user_verified_current_open_garage":
+            continue
+        result.append(GarageOption(path, tuple(map(str, choices)), entry["origin"]))
+    return tuple(result)
