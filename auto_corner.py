@@ -61,6 +61,14 @@ class CornerAnalyzer:
             if any(x["pit"] for x in previous):
                 self.last_note = "Pit/off-track samples; skipped automatic corner analysis."
                 return False
+            recorded_incidents = [
+                x["incidents"] for x in previous if x.get("incidents") is not None
+            ]
+            if recorded_incidents and (
+                max(recorded_incidents) != min(recorded_incidents)
+            ):
+                self.last_note = "Incident count changed during lap; setup evidence rejected."
+                return False
             if any(b["pct"] < a["pct"] for a, b in zip(previous, previous[1:])):
                 return False
             corners = detect_corners(previous)
@@ -78,7 +86,13 @@ class CornerAnalyzer:
             "lat": num(v.get("LatAccel")),
             "throttle": num(v.get("Throttle")),
             "brake": num(v.get("Brake")),
-            "pit": v.get("OnPitRoad") is True or v.get("IsOnTrack") is not True,
+            "pit": (
+                v.get("OnPitRoad") is True
+                or v.get("IsOnTrack") is not True
+                or v.get("IsOnTrackCar") is False
+                or v.get("PlayerTrackSurface") not in (None, 3)
+            ),
+            "incidents": num(v.get("PlayerCarMyIncidentCount")),
         })
         # Bound memory in case the sim is paused for hours.
         if len(self.samples) > 25000:
