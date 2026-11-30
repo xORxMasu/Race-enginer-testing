@@ -37,6 +37,12 @@ ROOT.mkdir(parents=True, exist_ok=True)
 db = sqlite3.connect(ROOT / "telemetry.sqlite3")
 db.execute("CREATE TABLE IF NOT EXISTS samples (session TEXT, captured REAL, payload TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS laps (captured REAL, car TEXT, track TEXT, payload TEXT)")
+# Local audit trail: an observed garage edit is NOT proof that a specific
+# suggestion was applied or that performance improved.
+db.execute(
+    "CREATE TABLE IF NOT EXISTS setup_reviews "
+    "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
+)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -100,6 +106,29 @@ dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 setup_plan = SetupPlan()
 setup_plan.set_mode("Build Setup")
+persisted_review_count = 0
+
+
+def persist_setup_reviews():
+    """Store newly recorded local events, without changing setup values."""
+    global persisted_review_count
+    pending = setup_plan.review_history[persisted_review_count:]
+    if not pending:
+        return
+    db.executemany(
+        "INSERT INTO setup_reviews VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (
+                time.time(), str(event.get("car") or ""),
+                str(event.get("track") or ""),
+                str(event.get("topic") or ""),
+                str(event.get("state") or ""), str(event.get("mode") or ""),
+            )
+            for event in pending
+        ],
+    )
+    db.commit()
+    persisted_review_count += len(pending)
 experiment_before = []
 experiment_after = []
 experiment_changes = ()
@@ -465,6 +494,7 @@ def refresh_track_guide():
 def next_setup_suggestion():
     live_findings, _ = corner_analyzer.findings()
     if setup_plan.skip_current(live_findings, latest.get("setup") if latest else None):
+        persist_setup_reviews()
         refresh_setup()
         refresh_smart_advisor()
 
@@ -495,6 +525,11 @@ def refresh_smart_advisor():
     ]
     if selected:
         item = selected[0]
+        if len(selected) > 1:
+            lines.append(
+                "Other evidence-backed investigations: " +
+                ", ".join(str(x.get("setting", "unknown")) for x in selected[1:5])
+            )
         lines.extend([
             str(item["setting"]) + " • near " + f"{item['pct']:.1f}%" + " lap",
             str(item.get("signal", "Repeatable observation")),
@@ -509,6 +544,7 @@ def refresh_smart_advisor():
         "", "QUEUE",
         f"Other unreviewed setup areas: {max(0, len({item.get('setting') for item in remaining}) - (1 if selected else 0))}",
         f"Reviewed this session: {len(setup_plan.reviewed_settings)}",
+        f"Local review history: {len(setup_plan.review_history)} event(s) (not proof of pace improvement)",
         "Use Next supported suggestion to skip an experiment, or change",
         "a setting and complete two clean laps to review the next one.",
         "",
@@ -589,6 +625,7 @@ def tick():
                 # Display and pin the plan first. Garage changes can occur before
                 # the driver has had time to read or apply the suggested settings.
                 setup_plan.applied_change()
+                persist_setup_reviews()
                 dynamics_analyzer.reset()
                 if not in_garage:
                     corner_analyzer.new_setup_baseline()
