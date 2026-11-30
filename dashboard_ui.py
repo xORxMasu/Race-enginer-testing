@@ -443,125 +443,182 @@ class Dashboard:
         return text
 
     def _build_setup(self, parent):
-        tabbar = tk.Frame(parent, bg=BG)
-        tabbar.pack(fill="x", padx=18, pady=(5, 11))
-        for name in ("Garage Setup", "Recommendations", "Results"):
-            item = tk.Label(
-                tabbar, text=name, font=("Segoe UI", 11, "bold"),
-                bg=SURFACE_2, fg=TEXT, padx=14, pady=10, cursor="hand2",
-                highlightthickness=1, highlightbackground="#362747",
-            )
-            item.pack(side="left", padx=(0, 7))
-            item.bind("<Button-1>", lambda _event, v=name: self.show_sheet(v))
-            self.sheet_buttons[name] = item
-
-        approach = tk.Frame(parent, bg=BG)
-        approach.pack(fill="x", padx=22, pady=(0, 8))
-        mklabel(approach, "ANALYSIS MODE", 10, MUTED, bold=True).pack(side="left", padx=(0, 12))
+        # Three high-contrast primary pages; every advanced metric remains one click away.
+        hero = tk.Frame(parent, bg=BG)
+        hero.pack(fill="x", padx=24, pady=(12, 10))
+        heading = tk.Frame(hero, bg=BG)
+        heading.pack(side="left")
+        mklabel(heading, "Setup workspace", 18, TEXT,
+                bold=True).pack(anchor="w")
+        mklabel(heading, "One adjustment at a time · Follow the real iRacing garage hierarchy",
+                10, MUTED).pack(anchor="w", pady=(3, 0))
+        modes = tk.Frame(hero, bg=SURFACE, highlightthickness=1,
+                         highlightbackground=BORDER)
+        modes.pack(side="right")
+        mklabel(modes, "MODE", 9, MUTED, bg=SURFACE,
+                bold=True).pack(side="left", padx=(13, 8))
+        self.mode_buttons = {}
         for option in ("Build Setup", "Fine Tuning"):
-            tk.Radiobutton(
-                approach, text=option, variable=self.setup_approach, value=option,
-                command=self._setup_mode_changed,
-                bg=BG, fg=TEXT, selectcolor=PURPLE, activebackground=BG,
-                activeforeground=TEXT, font=("Segoe UI", 11),
-                indicatoron=True, highlightthickness=0,
-            ).pack(side="left", padx=(0, 20))
+            button = tk.Radiobutton(
+                modes, text=option, variable=self.setup_approach, value=option,
+                command=self._setup_mode_changed, indicatoron=False,
+                font=(FONT, 10, "bold"), bg=SURFACE_2, fg=TEXT,
+                selectcolor=PURPLE, activebackground=PURPLE,
+                activeforeground=TEXT, borderwidth=0, relief="flat",
+                padx=16, pady=11, highlightthickness=0)
+            button.pack(side="left", padx=(0, 5), pady=5)
+            self.mode_buttons[option] = button
+
+        tabs = tk.Frame(parent, bg=BG)
+        tabs.pack(fill="x", padx=24, pady=(0, 11))
+        for index, name in enumerate(("Recommendations", "Garage Setup", "Results")):
+            tab = tk.Frame(tabs, bg=SURFACE_2,
+                           highlightthickness=1, highlightbackground=BORDER,
+                           cursor="hand2")
+            tab.pack(side="left", fill="x", expand=True,
+                     padx=(0 if index == 0 else 5, 5 if index < 2 else 0))
+            marker = tk.Frame(tab, bg=SURFACE_2, height=3)
+            marker.pack(side="bottom", fill="x")
+            caption = mklabel(tab, ("0" + str(index + 1) + "   ") + name,
+                              12, MUTED, bg=SURFACE_2, bold=True)
+            caption.pack(pady=13)
+            for child in (tab, caption, marker):
+                child.bind("<Button-1>", lambda _e, page=name: self.show_sheet(page))
+            self.sheet_buttons[name] = (tab, caption, marker)
+
         self.setup_sheet_status = mklabel(
-            parent, "Current values are taken from iRacing when available.", 10, MUTED)
-        self.setup_sheet_status.pack(fill="x", padx=22, pady=(0, 7))
+            parent, "Connect to iRacing to read actual garage values.",
+            10, MUTED)
+        self.setup_sheet_status.pack(fill="x", padx=26, pady=(0, 7))
 
         workspace = tk.Frame(parent, bg=BG)
-        workspace.pack(fill="both", expand=True, padx=18)
+        workspace.pack(fill="both", expand=True, padx=20, pady=(0, 4))
 
-        side = tk.Frame(workspace, bg=BG, width=306)
-        side.pack(side="right", fill="y", padx=(12, 0))
-        side.pack_propagate(False)
-        self.side_reco = side
-
-        sheet = tk.Frame(workspace, bg=BG)
-        sheet.pack(side="left", fill="both", expand=True)
-        self.sheet_container = sheet
-        self.sheet_canvas = tk.Canvas(sheet, bg=BG, bd=0, highlightthickness=0)
-        scroll = tk.Scrollbar(sheet, orient="vertical", command=self.sheet_canvas.yview,
-                              bg=SURFACE_2, troughcolor=BG)
+        # GARAGE SETUP — mirrors source hierarchy, not a fabricated universal garage.
+        self.sheet_container = tk.Frame(workspace, bg=BG)
+        self.sheet_canvas = tk.Canvas(
+            self.sheet_container, bg=BG, bd=0, highlightthickness=0)
+        scroll = tk.Scrollbar(
+            self.sheet_container, orient="vertical",
+            command=self.sheet_canvas.yview, bg=SURFACE_2,
+            troughcolor=BG)
         self.sheet_canvas.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.sheet_canvas.pack(side="left", fill="both", expand=True)
         self.grid_host = tk.Frame(self.sheet_canvas, bg=BG)
-        wid = self.sheet_canvas.create_window(0, 0, window=self.grid_host, anchor="nw")
+        wid = self.sheet_canvas.create_window(
+            0, 0, window=self.grid_host, anchor="nw")
         self.grid_host.bind(
-            "<Configure>",
-            lambda _e: self.sheet_canvas.configure(
+            "<Configure>", lambda _e: self.sheet_canvas.configure(
                 scrollregion=self.sheet_canvas.bbox("all")))
         self.sheet_canvas.bind(
-            "<Configure>",
-            lambda e: self.sheet_canvas.itemconfig(wid, width=e.width))
+            "<Configure>", lambda event: self.sheet_canvas.itemconfig(
+                wid, width=event.width))
         self.sheet_canvas.bind(
             "<Enter>", lambda _e: self.sheet_canvas.bind_all(
-                "<MouseWheel>", lambda event: self.sheet_canvas.yview_scroll(
-                    -int(event.delta / 120), "units")))
+                "<MouseWheel>", lambda e: self.sheet_canvas.yview_scroll(
+                    -int(e.delta / 120), "units")))
         self.sheet_canvas.bind(
             "<Leave>", lambda _e: self.sheet_canvas.unbind_all("<MouseWheel>"))
 
-        self._reco_block("SETUP RECOMMENDATION", "Goal")
-        self.goal_value = self._reco_value("Awaiting repeatable clean-lap evidence.")
-        self._reco_block("KEY CHANGES", None)
-        self.changes_value = self._reco_value("No verified adjustment yet.\nDrive 3–5 clean laps.")
-        self._reco_block("EXPECTED RESULT", None)
-        self.expected_value = self._reco_value(
-            "Test one change at a time. No predicted lap-time gain.")
-        self.summary_text = None
-        self.next_setup_button = tk.Button(
-            self.side_reco, text="Next supported suggestion",
-            bg=PURPLE, fg=TEXT, activebackground=PURPLE_LIGHT,
-            activeforeground=TEXT, font=("Segoe UI", 10, "bold"),
-            relief="flat", padx=10, pady=10, cursor="hand2",
-            state="disabled",
-        )
-        self.next_setup_button.pack(fill="x", pady=(18, 0))
-        self.plan_status = self._reco_value(
-            "One experiment at a time. Complete two clean laps after any change.")
-
+        # RECOMMENDATIONS — one large actionable card; no giant wall of text.
         self.advisor_frame = tk.Frame(workspace, bg=BG)
-        self.advisor_text = tk.Text(
-            self.advisor_frame, bg=SURFACE, fg=TEXT,
-            wrap="word", font=("Segoe UI", 11), padx=15, pady=15,
-            relief="flat",
-        )
-        self.advisor_text.pack(fill="both", expand=True, padx=15, pady=12)
-        self.advisor_text.configure(state="disabled")
+        spotlight = panel(self.advisor_frame, accent=True)
+        spotlight.pack(fill="x", padx=5, pady=(4, 13))
+        badge = tk.Frame(spotlight, bg=ACCENT_BG)
+        badge.pack(fill="x")
+        mklabel(badge, "✦  RECOMMENDED NEXT EXPERIMENT", 11,
+                PURPLE_LIGHT, bg=ACCENT_BG, bold=True).pack(
+            anchor="w", padx=19, pady=(12, 12))
+        self.goal_value = mklabel(
+            spotlight, "Waiting for repeatable telemetry evidence...",
+            13, TEXT, bg=SURFACE, anchor="w", justify="left",
+            wraplength=860)
+        self.goal_value.pack(fill="x", padx=19, pady=(19, 15))
+        tk.Frame(spotlight, bg=BORDER, height=1).pack(fill="x", padx=19)
+        mklabel(spotlight, "FIND THIS SETTING IN THE IRACING GARAGE",
+                9, MUTED, bg=SURFACE, bold=True).pack(
+            anchor="w", padx=19, pady=(16, 4))
+        self.changes_value = mklabel(
+            spotlight, "No supported garage adjustment found yet.",
+            17, TEXT, bg=SURFACE, anchor="w", justify="left",
+            wraplength=840, bold=True)
+        self.changes_value.pack(fill="x", padx=19, pady=(0, 20))
+
+        explainer = panel(self.advisor_frame, "WHY THIS CHANGE?",
+                         "Telemetry signal · Proposed experiment · Verification steps")
+        explainer.pack(fill="x", padx=5, pady=(0, 12))
+        self.expected_value = mklabel(
+            explainer, "Drive clean laps to collect evidence.",
+            11, TEXT, bg=SURFACE, justify="left",
+            anchor="w", wraplength=870)
+        self.expected_value.pack(fill="x", padx=19, pady=(15, 18))
+
+        self.plan_status_card = panel(self.advisor_frame, "TEST WORKFLOW",
+                                      "1. Save baseline    2. Change one item    3. Compare clean laps")
+        self.plan_status_card.pack(fill="x", padx=5, pady=(0, 13))
+        self.plan_status = mklabel(
+            self.plan_status_card,
+            "Collect repeatable evidence, then run an A/B test.",
+            11, MUTED, bg=SURFACE, justify="left", wraplength=850)
+        self.plan_status.pack(fill="x", padx=19, pady=(13, 16))
+
+        controls = tk.Frame(self.advisor_frame, bg=BG)
+        controls.pack(fill="x", padx=5, pady=(5, 3))
+        self.next_setup_button = action_button(
+            controls, "Next supported suggestion", primary=True)
+        self.next_setup_button.configure(state="disabled")
+        self.next_setup_button.pack(side="left", padx=(0, 12))
+        self.evidence_button = action_button(
+            controls, "View telemetry evidence  →",
+            command=lambda: self.show_sheet("Evidence"))
+        self.evidence_button.pack(side="left")
+
+        # RESULTS — measured lap data, not an invented predicted gain.
         self.results_frame = tk.Frame(workspace, bg=BG)
-        mklabel(self.results_frame, "RESULTS — BEFORE & AFTER", 17,
-                PURPLE_LIGHT, bold=True).pack(fill="x", padx=14, pady=(12, 8))
+        result_head = panel(
+            self.results_frame, "BEFORE & AFTER",
+            "Automatic comparison after a detected iRacing garage change")
+        result_head.pack(fill="x", padx=5, pady=(4, 12))
+        mklabel(result_head,
+                "Drive at least two validated clean laps before and after "
+                "one adjustment. Compare pace and conditions.",
+                11, TEXT, bg=SURFACE, wraplength=950,
+                justify="left").pack(fill="x", padx=19, pady=(12, 17))
+        result_content = panel(self.results_frame, "EXPERIMENT RESULTS")
+        result_content.pack(fill="both", expand=True, padx=5, pady=(0, 9))
         self.results_text = tk.Text(
-            self.results_frame, bg=SURFACE, fg=TEXT,
-            font=("Consolas", 12), wrap="word", padx=20, pady=18,
-            relief="flat", highlightthickness=1,
-            highlightbackground="#39264f")
-        self.results_text.pack(fill="both", expand=True, padx=13, pady=9)
+            result_content, bg=SURFACE, fg=TEXT, font=("Consolas", 12),
+            wrap="word", padx=18, pady=16, relief="flat",
+            borderwidth=0, insertbackground=PURPLE_LIGHT)
+        self.results_text.pack(fill="both", expand=True, padx=8, pady=(7, 9))
         self.results_text.configure(state="disabled")
+
+        # EVIDENCE — advanced data deliberately hidden by default.
         self.dynamics_frame = tk.Frame(workspace, bg=BG)
+        evidence_top = tk.Frame(self.dynamics_frame, bg=BG)
+        evidence_top.pack(fill="x", pady=(4, 10))
+        action_button(
+            evidence_top, "←  Back to recommendation",
+            command=lambda: self.show_sheet("Recommendations")
+        ).pack(side="left", padx=5)
+        detail = panel(self.dynamics_frame, "TELEMETRY EVIDENCE",
+                       "Shock movement · Chassis height · Wheel speeds · G-forces")
+        detail.pack(fill="both", expand=True, padx=5)
         self.dynamics_text = tk.Text(
-            self.dynamics_frame, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
-            padx=16, pady=15, wrap="word", relief="flat",
-        )
-        self.dynamics_text.pack(fill="both", expand=True, padx=10, pady=8)
-        self.dynamics_text.insert("1.0", "Collect on-track shock, wheel and G-force telemetry.")
+            detail, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
+            padx=19, pady=17, wrap="word", borderwidth=0,
+            relief="flat")
+        self.dynamics_text.pack(fill="both", expand=True, padx=10, pady=10)
+        self.dynamics_text.insert(
+            "1.0", "Collect on-track data for a measured evidence report.")
         self.dynamics_text.configure(state="disabled")
-        self.setup_text = tk.Text(parent)  # Kept for existing engineer output; hidden.
-        self.evidence_button = tk.Button(
-            self.advisor_frame, text="View Evidence  →",
-            command=lambda: self.show_sheet("Evidence"),
-            font=("Segoe UI", 11, "bold"), bg=PURPLE, fg=TEXT,
-            activebackground=PURPLE_LIGHT, activeforeground=TEXT,
-            relief="flat", padx=20, pady=11)
-        self.evidence_button.pack(anchor="w", padx=15, pady=(0, 12))
-        self.back_button = tk.Button(
-            self.dynamics_frame, text="←  Back to Recommendations",
-            command=lambda: self.show_sheet("Recommendations"),
-            font=("Segoe UI", 10, "bold"), bg=SURFACE_2, fg=TEXT,
-            relief="flat", padx=15, pady=8)
-        self.back_button.pack(before=self.dynamics_text, anchor="w", padx=10, pady=(4, 0))
+
+        self.side_reco = self.advisor_frame
+        # Legacy data sinks remain for main.py while the new UI displays cards.
+        self.advisor_text = tk.Text(parent)
+        self.setup_text = tk.Text(parent)
+        self.summary_text = None
         self.show_sheet("Recommendations")
 
     def _setup_mode_changed(self):
@@ -624,29 +681,26 @@ class Dashboard:
             item.configure(fg=TEXT if active else MUTED)
 
     def show_sheet(self, name):
-        if name not in ("Garage Setup", "Recommendations", "Results", "Evidence"):
-            name = "Garage Setup"
+        if name not in ("Recommendations", "Garage Setup", "Results", "Evidence"):
+            name = "Recommendations"
         self.mode = name
-        for key, button in self.sheet_buttons.items():
-            button.configure(
-                bg=PURPLE if key == name else SURFACE_2,
-                highlightbackground=PURPLE_LIGHT if key == name else "#362747",
-            )
-        self.sheet_container.pack_forget()
-        self.side_reco.pack_forget()
-        self.advisor_frame.pack_forget()
-        self.dynamics_frame.pack_forget()
-        self.results_frame.pack_forget()
+        for key, (tab, caption, marker) in self.sheet_buttons.items():
+            active = key == name or (name == "Evidence" and key == "Recommendations")
+            color = ACCENT_BG if active else SURFACE_2
+            tab.configure(bg=color,
+                          highlightbackground=PURPLE if active else BORDER)
+            caption.configure(bg=color, fg=TEXT if active else MUTED)
+            marker.configure(bg=PURPLE if active else color)
+        for frame in (self.sheet_container, self.advisor_frame,
+                      self.results_frame, self.dynamics_frame):
+            frame.pack_forget()
+        chosen = {"Recommendations": self.advisor_frame,
+                  "Garage Setup": self.sheet_container,
+                  "Results": self.results_frame,
+                  "Evidence": self.dynamics_frame}[name]
+        chosen.pack(fill="both", expand=True)
         if name == "Garage Setup":
-            self.sheet_container.pack(fill="both", expand=True)
             self.render_sheet(self.setup_data or {})
-        elif name == "Recommendations":
-            self.advisor_frame.pack(side="left", fill="both", expand=True)
-            self.side_reco.pack(side="right", fill="y", padx=(12, 0))
-        elif name == "Results":
-            self.results_frame.pack(fill="both", expand=True)
-        else:
-            self.dynamics_frame.pack(fill="both", expand=True)
 
     def render_sheet(self, groups):
         self.setup_data = groups
