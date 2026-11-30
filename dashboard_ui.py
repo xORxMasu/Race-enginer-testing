@@ -8,18 +8,18 @@ import tkinter as tk
 from units import garage_value
 
 # Modern midnight graphite palette. Purple is reserved for interactive accents.
-BG = "#090d17"
-SURFACE = "#121a2a"
-SURFACE_2 = "#1b2538"
-PURPLE = "#7438e7"
-PURPLE_LIGHT = "#b79aff"
-BORDER = "#303b51"
-TEXT = "#eef3ff"
-MUTED = "#95a5bb"
-GREEN = "#35dc93"
+BG = "#090911"
+SURFACE = "#141421"
+SURFACE_2 = "#1d1b2b"
+PURPLE = "#8128db"
+PURPLE_LIGHT = "#d0a0ff"
+BORDER = "#39304e"
+TEXT = "#f5f2fa"
+MUTED = "#a9a3b8"
+GREEN = "#39eb88"
 RED = "#ff6d78"
-SIDEBAR = "#0c1220"
-ACCENT_BG = "#262044"
+SIDEBAR = "#0b0b15"
+ACCENT_BG = "#38205d"
 FONT = "Segoe UI"
 
 PLACEHOLDERS = {
@@ -144,7 +144,7 @@ class Dashboard:
 
     def _build(self, root, version):
         root.configure(bg=BG)
-        root.geometry("1540x900")
+        root.geometry("1640x930")
         root.minsize(1160, 720)
         body = tk.Frame(root, bg=BG)
         body.pack(fill="both", expand=True)
@@ -483,9 +483,9 @@ class Dashboard:
         hero.pack(fill="x", padx=24, pady=(12, 10))
         heading = tk.Frame(hero, bg=BG)
         heading.pack(side="left")
-        mklabel(heading, "Setup workspace", 18, TEXT,
+        mklabel(heading, "Setup Engineer", 18, TEXT,
                 bold=True).pack(anchor="w")
-        mklabel(heading, "One adjustment at a time · Follow the real iRacing garage hierarchy",
+        mklabel(heading, "Garage-style layout  ·  Copy each suggested value into the matching iRacing control",
                 10, MUTED).pack(anchor="w", pady=(3, 0))
         modes = tk.Frame(hero, bg=SURFACE, highlightthickness=1,
                          highlightbackground=BORDER)
@@ -506,7 +506,7 @@ class Dashboard:
 
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
-        for index, name in enumerate(("Recommendations", "Garage Setup", "Results")):
+        for index, name in enumerate(("Garage Setup", "Recommendations", "Results")):
             tab = tk.Frame(tabs, bg=SURFACE_2,
                            highlightthickness=1, highlightbackground=BORDER,
                            cursor="hand2")
@@ -531,10 +531,49 @@ class Dashboard:
 
         # GARAGE SETUP — mirrors source hierarchy, not a fabricated universal garage.
         self.sheet_container = tk.Frame(workspace, bg=BG)
+        # The scrollable garage sheet and the instruction card are side by side.
+        # Recommendations are rendered from the actual SDK CarSetup paths.
+        garage_left = tk.Frame(self.sheet_container, bg=BG)
+        garage_left.pack(side="left", fill="both", expand=True)
+        self.garage_guide = tk.Frame(self.sheet_container, bg=BG, width=322)
+        self.garage_guide.pack(side="right", fill="y", padx=(12, 0))
+        self.garage_guide.pack_propagate(False)
+        guide_card = panel(self.garage_guide, "PRIMARY RECOMMENDATION",
+                           "Follow the exact field path in your iRacing garage",
+                           accent=True)
+        guide_card.pack(fill="x", pady=(3, 12))
+        self.garage_guide_title = mklabel(
+            guide_card, "Waiting for a supported recommendation",
+            12, PURPLE_LIGHT, bg=SURFACE, bold=True,
+            justify="left", anchor="w", wraplength=265)
+        self.garage_guide_title.pack(fill="x", padx=13, pady=(14, 9))
+        self.garage_guide_path = mklabel(
+            guide_card, "Connect to iRacing to read this car's actual garage location.",
+            10, TEXT, bg=SURFACE, justify="left",
+            anchor="w", wraplength=265)
+        self.garage_guide_path.pack(fill="x", padx=13, pady=(0, 12))
+        self.garage_guide_values = mklabel(
+            guide_card, "CURRENT  —\nSUGGESTED  —",
+            12, GREEN, bg=SURFACE, bold=True, justify="left",
+            anchor="w", wraplength=265)
+        self.garage_guide_values.pack(fill="x", padx=13, pady=(0, 15))
+        guide_steps = panel(
+            self.garage_guide, "COPY INTO IRACING",
+            "Use the real garage field labels for your selected car")
+        guide_steps.pack(fill="x")
+        self.garage_guide_steps = mklabel(
+            guide_steps,
+            "1. Open the garage in iRacing.\n\n"
+            "2. Locate the highlighted setting.\n\n"
+            "3. Enter the suggested value only after checking legal steps.\n\n"
+            "4. Run clean laps to compare the result.",
+            10, TEXT, bg=SURFACE, anchor="nw",
+            justify="left", wraplength=265)
+        self.garage_guide_steps.pack(fill="x", padx=13, pady=(13, 17))
         self.sheet_canvas = tk.Canvas(
-            self.sheet_container, bg=BG, bd=0, highlightthickness=0)
+            garage_left, bg=BG, bd=0, highlightthickness=0)
         scroll = tk.Scrollbar(
-            self.sheet_container, orient="vertical",
+            garage_left, orient="vertical",
             command=self.sheet_canvas.yview, bg=SURFACE_2,
             troughcolor=BG)
         self.sheet_canvas.configure(yscrollcommand=scroll.set)
@@ -654,7 +693,7 @@ class Dashboard:
         self.advisor_text = tk.Text(parent)
         self.setup_text = tk.Text(parent)
         self.summary_text = None
-        self.show_sheet("Recommendations")
+        self.show_sheet("Garage Setup")
 
     def _setup_mode_changed(self):
         if self.on_setup_mode_change:
@@ -738,75 +777,101 @@ class Dashboard:
             self.render_sheet(self.setup_data or {})
 
     def render_sheet(self, groups):
+        """Show real iRacing CarSetup hierarchy in a compact garage layout.
+
+        Sections and field names are taken from SDK data, never from a generic
+        mockup that may place controls in the wrong tab for a given car.
+        """
         self.setup_data = groups
         if self.mode != "Garage Setup":
             return
         for child in self.grid_host.winfo_children():
             child.destroy()
         sections = garage_sections(groups)
-        top = panel(self.grid_host, "IRACING GARAGE SETUP",
-                    "Field names and nesting come from the connected car's CarSetup data")
-        top.pack(fill="x", padx=5, pady=(3, 13))
+        top = panel(
+            self.grid_host, "IRACING GARAGE • CURRENT CAR",
+            "The sections and setting names below follow the connected car's CarSetup data")
+        top.pack(fill="x", padx=4, pady=(3, 10))
         mklabel(
             top,
-            "Purple highlighted fields are proposed experiments. "
-            "Confirm the actual iRacing screen and legal increment before changing.",
+            "CURRENT = reported garage value    •    SUGGESTED = test candidate    "
+            "•    Purple rows = proposed adjustment",
             10, MUTED, bg=SURFACE, wraplength=950, justify="left"
-        ).pack(fill="x", padx=18, pady=(12, 15))
+        ).pack(fill="x", padx=13, pady=(11, 12))
         if not sections:
             empty = panel(
                 self.grid_host, "WAITING FOR GARAGE DATA",
                 "The current car has not provided readable setup fields yet.")
-            empty.pack(fill="x", padx=5)
+            empty.pack(fill="x", padx=4)
             mklabel(
-                empty,
-                "Open an iRacing session and inspect the car's garage. "
-                "Race Engineer will not invent missing setup values.",
-                12, MUTED, bg=SURFACE, wraplength=850,
-                justify="left"
-            ).pack(fill="x", padx=19, pady=(16, 20))
+                empty, "Open an iRacing session to read the actual setup. "
+                "No demonstration values are presented as live settings.",
+                11, MUTED, bg=SURFACE, wraplength=800, justify="left"
+            ).pack(fill="x", padx=14, pady=(12, 16))
             return
-        for section, rows in sections.items():
+
+        # Arrange real iRacing sections in two equal columns. Within each
+        # section, retain the exact source row ordering and nested path.
+        columns = tk.Frame(self.grid_host, bg=BG)
+        columns.pack(fill="x", padx=4, pady=(0, 10))
+        columns.grid_columnconfigure(0, weight=1, uniform="garage")
+        columns.grid_columnconfigure(1, weight=1, uniform="garage")
+        for section_index, (section, rows) in enumerate(sections.items()):
             count = sum(bool(row.get("reason")) for row in rows)
             card = panel(
-                self.grid_host, section.upper(),
-                f"{len(rows)} reported fields"
-                + (f"  ·  {count} highlighted test" if count else ""))
-            card.pack(fill="x", padx=5, pady=(0, 13))
+                columns, section.upper(),
+                f"{len(rows)} iRacing settings"
+                + (f"  •  {count} proposed test(s)" if count else ""),
+                accent=bool(count))
+            card.grid(
+                row=section_index // 2, column=section_index % 2,
+                sticky="nsew", padx=(0, 8) if section_index % 2 == 0 else (8, 0),
+                pady=(0, 12))
             header = tk.Frame(card, bg=SURFACE_2)
-            header.pack(fill="x", padx=14, pady=(12, 4))
-            for title, width in (("LOCATION IN CARSETUP", 50),
-                                 ("CURRENT", 21),
-                                 ("PROPOSED TEST", 22)):
-                mklabel(header, title, 9, MUTED, bg=SURFACE_2, bold=True,
-                        width=width, anchor="w").pack(
-                    side="left", padx=6, pady=9)
+            header.pack(fill="x", padx=9, pady=(10, 2))
+            header.grid_columnconfigure(0, weight=1)
+            for col, (title, width) in enumerate((
+                ("GARAGE SETTING", 21), ("CURRENT", 12), ("SUGGESTED", 13)
+            )):
+                mklabel(header, title, 8, MUTED, bg=SURFACE_2,
+                        bold=True, anchor="w", width=width).grid(
+                    row=0, column=col, sticky="w", padx=4, pady=7)
             for index, row in enumerate(rows):
-                is_target = bool(row.get("reason"))
-                bg = ACCENT_BG if is_target else (
-                    SURFACE if index % 2 == 0 else "#161f30")
-                line = tk.Frame(card, bg=bg)
-                line.pack(fill="x", padx=14)
+                changed = bool(row.get("reason"))
+                bg = ACCENT_BG if changed else (
+                    SURFACE if index % 2 == 0 else "#191725")
+                line = tk.Frame(card, bg=bg,
+                                highlightthickness=1 if changed else 0,
+                                highlightbackground=PURPLE)
+                line.pack(fill="x", padx=9, pady=1)
+                line.grid_columnconfigure(0, weight=1)
                 path = row.get("path") or ()
-                location = "  ›  ".join(str(x) for x in path[1:])
-                mklabel(line, location or str(row.get("label", "")),
-                        10, TEXT, bg=bg, width=50, anchor="w").pack(
-                    side="left", padx=6, pady=10)
-                mklabel(line, garage_value(row["current"], self.units.get()),
-                        10, TEXT, bg=bg, width=20, anchor="w").pack(
-                    side="left", padx=6)
+                # Keep all intermediate garage labels: controls with identical
+                # leaf names can belong to different corners or sub-panels.
+                location = " › ".join(str(p) for p in path[1:])
+                if not location:
+                    location = str(row.get("label", ""))
                 mklabel(
-                    line,
-                    garage_value(row["suggested"], self.units.get())
-                    if is_target else "—",
-                    10, GREEN if is_target else MUTED, bg=bg,
-                    width=22, anchor="w", bold=is_target
-                ).pack(side="left", padx=6)
-                if is_target:
-                    mklabel(card, "↳  " + str(row["reason"]), 10,
-                            PURPLE_LIGHT, bg=SURFACE,
-                            wraplength=930, justify="left").pack(
-                        fill="x", padx=23, pady=(5, 10))
+                    line, location, 9, TEXT, bg=bg, anchor="w",
+                    justify="left", wraplength=270).grid(
+                    row=0, column=0, sticky="ew", padx=4, pady=7)
+                mklabel(
+                    line, garage_value(row.get("current", "—"), self.units.get()),
+                    9, TEXT, bg=bg, anchor="w", width=12).grid(
+                    row=0, column=1, sticky="w", padx=4)
+                proposed = (
+                    garage_value(row.get("suggested", "—"), self.units.get())
+                    if changed else "—")
+                mklabel(
+                    line, proposed, 9, GREEN if changed else MUTED,
+                    bg=bg, anchor="w", bold=changed, width=13).grid(
+                    row=0, column=2, sticky="w", padx=4)
+                if changed:
+                    mklabel(
+                        card, "↳ " + str(row["reason"]), 9,
+                        PURPLE_LIGHT, bg=SURFACE, justify="left",
+                        wraplength=445).pack(
+                        fill="x", padx=12, pady=(3, 9))
         self.sheet_canvas.yview_moveto(0)
 
     def render_results(self, content):
@@ -837,6 +902,32 @@ class Dashboard:
             ).pack(fill="x", padx=8)
 
     def update_recommendation(self, findings, car, track, garage_rows=None):
+        # The garage-side copy guide mirrors existing recommendation data;
+        # it does not compute, apply, or change setup recommendations.
+        proposed_for_guide = [
+            row for rows in (garage_rows or {}).values()
+            for row in rows if row.get("reason")
+        ]
+        if proposed_for_guide:
+            guide_row = proposed_for_guide[0]
+            path = guide_row.get("path") or ()
+            self.garage_guide_title.configure(
+                text=str(guide_row.get("label") or (path[-1] if path else "Suggested change")))
+            self.garage_guide_path.configure(
+                text="IRACING GARAGE LOCATION\n" + "  ›  ".join(map(str, path)))
+            self.garage_guide_values.configure(
+                text="CURRENT   " + str(guide_row.get("current", "—"))
+                     + "\nSUGGESTED   " + str(guide_row.get("suggested", "—")))
+            self.garage_guide_steps.configure(
+                text="1. Open the iRacing garage.\n\n"
+                     "2. Follow the exact path shown above.\n\n"
+                     "3. Check the legal increment and enter the test value.\n\n"
+                     "4. Run clean laps and compare results.")
+        else:
+            self.garage_guide_title.configure(text="No supported adjustment yet")
+            self.garage_guide_path.configure(
+                text="No matching adjustable field has been identified.")
+            self.garage_guide_values.configure(text="CURRENT  —\nSUGGESTED  —")
         if not findings:
             self.goal_value.configure(text="No supported experiment yet. Collect clean laps.")
             self.changes_value.configure(
