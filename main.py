@@ -673,7 +673,7 @@ def tick():
         refresh_diagnostics()
         if latest:
             refresh_garage_sheet()
-        if ui.mode == "Car Dynamics" and ui.frames["Setup Engineer"].winfo_manager():
+        if ui.frames["Car Dynamics"].winfo_manager() or (ui.mode == "Evidence" and ui.frames["Setup Engineer"].winfo_manager()):
             refresh_dynamics()
         if ui.frames["Track Guide"].winfo_manager():
             refresh_track_guide()
