@@ -146,7 +146,6 @@ class Dashboard:
         root.configure(bg=BG)
         root.geometry("1540x900")
         root.minsize(1160, 720)
-        root.option_add("*Font", "Segoe UI 10")
         body = tk.Frame(root, bg=BG)
         body.pack(fill="both", expand=True)
 
