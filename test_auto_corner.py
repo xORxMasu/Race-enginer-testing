@@ -80,6 +80,26 @@ class CornerTests(unittest.TestCase):
         self.assertFalse(analyzer.findings()[0])
         self.assertIn("setup", analyzer.last_note.lower())
 
+    def test_incident_changing_lap_rejected(self):
+        a = CornerAnalyzer()
+        for i in range(200):
+            values = sample(1, i, 0)
+            values["PlayerCarMyIncidentCount"] = 0 if i < 120 else 1
+            values["PlayerTrackSurface"] = 3
+            a.sample("Holden VF Commodore", "Test Track", values)
+        a.sample("Holden VF Commodore", "Test Track", sample(2, 0, 20))
+        self.assertEqual(len(a.recent), 0)
+        self.assertIn("Incident count changed", a.last_note)
+
+    def test_surface_offtrack_rejects_lap(self):
+        a = CornerAnalyzer()
+        for i in range(200):
+            values = sample(1, i, 0)
+            values["PlayerTrackSurface"] = 0 if i == 100 else 3
+            a.sample("Holden VF Commodore", "Test Track", values)
+        a.sample("Holden VF Commodore", "Test Track", sample(2, 0, 20))
+        self.assertEqual(len(a.recent), 0)
+
     def test_pit_lap_rejected(self):
         a = CornerAnalyzer()
         drive(a, 1, 0, pit_sample=130)
