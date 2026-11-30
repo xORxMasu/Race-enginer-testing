@@ -84,7 +84,7 @@ class SetupPlan:
             return
         self.pinned_findings = [chosen]
         self.pinned_targets = {}
-        groups = suggested_rows(setup, self.pinned_findings, mode=self.mode)
+        groups = suggested_rows(setup, self.pinned_findings, mode=self.mode, car=(self.identity[0] if self.identity else None))
         self.pinned_targets = {
             tuple(row["path"]): {
                 "target": row["suggested"],
@@ -192,7 +192,7 @@ class SetupPlan:
     def rows(self, setup, live_findings):
         selected = self.findings(live_findings)
         groups = suggested_rows(
-            setup, selected if not (self.garage_active or self.pending_new_laps) else [], mode=self.mode
+            setup, selected if not (self.garage_active or self.pending_new_laps) else [], mode=self.mode,\n            car=(self.identity[0] if self.identity else None)
         )
         if not (self.garage_active or self.pending_new_laps):
             return groups
