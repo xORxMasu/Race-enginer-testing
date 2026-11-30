@@ -6,6 +6,7 @@ fresh complete clean laps exist, it can be replaced by new analysis.
 """
 from copy import deepcopy
 from garage_sheet import suggested_rows
+from setup_assessment import rank_investigations
 
 
 class SetupPlan:
@@ -25,6 +26,7 @@ class SetupPlan:
         self.pending_new_laps = False
         self.clean_laps_since_change = 0
         self.reviewed_settings = set()
+        self.review_history = []
         self.note = "Drive clean laps to receive a setup plan."
 
     def set_mode(self, mode):
@@ -50,10 +52,10 @@ class SetupPlan:
         return str(finding.get("setting", "")).strip().lower()
 
     def available(self, findings):
+        car = self.identity[0] if self.identity else None
         return [
-            deepcopy(item) for item in list(findings or [])
-            if self.finding_key(item)
-            and self.finding_key(item) not in self.reviewed_settings
+            item for item in rank_investigations(findings, car=car)
+            if self.finding_key(item) not in self.reviewed_settings
         ]
 
     def reset_identity(self, identity):
@@ -65,6 +67,7 @@ class SetupPlan:
             self.pending_new_laps = False
             self.clean_laps_since_change = 0
             self.reviewed_settings = set()
+            self.review_history = []
             self.note = "Drive clean laps to receive a setup plan."
 
     def capture(self, findings, setup):
@@ -79,12 +82,32 @@ class SetupPlan:
                     "Review prior tests or collect fresh clean laps."
                 )
             return
-        chosen = choices[0]
-        if self.pinned_findings and self.finding_key(self.pinned_findings[0]) == self.finding_key(chosen):
+        # The UI can show several diagnostics, but only areas with a matching
+        # garage field are eligible to appear as a setup investigation.
+        candidates = []
+        for item in choices:
+            rows = suggested_rows(
+                setup, [item], mode=self.mode,
+                car=(self.identity[0] if self.identity else None))
+            if any(row.get("reason") for group in rows.values() for row in group):
+                candidates.append(item)
+        if not candidates:
+            self.note = (
+                "No verified editable options. Current telemetry does not match "
+                "any known V8 garage investigation field."
+            )
+            self.pinned_findings = []
+            self.pinned_targets = {}
             return
-        self.pinned_findings = [chosen]
+        if self.pinned_findings and [
+            self.finding_key(x) for x in self.pinned_findings
+        ] == [self.finding_key(x) for x in candidates]:
+            return
+        self.pinned_findings = candidates[:5]
         self.pinned_targets = {}
-        groups = suggested_rows(setup, self.pinned_findings, mode=self.mode, car=(self.identity[0] if self.identity else None))
+        groups = suggested_rows(
+            setup, self.pinned_findings, mode=self.mode,
+            car=(self.identity[0] if self.identity else None))
         self.pinned_targets = {
             tuple(row["path"]): {
                 "target": row["suggested"],
@@ -95,8 +118,10 @@ class SetupPlan:
             if row.get("reason") and row["suggested"] != row["current"]
         }
         self.note = (
-            "NEXT INVESTIGATION: " + str(chosen.get("setting", "Review driving technique"))
-            + ". Confirm that an adjustment is available before any test."
+            "REVIEW " + str(len(self.pinned_findings)) +
+            " INVESTIGATION(S): " + ", ".join(
+                str(x.get("setting", "Unknown")) for x in self.pinned_findings
+            ) + ". Verify adjustable controls before testing."
         )
 
     def enter_garage(self, findings, setup):
@@ -112,7 +137,15 @@ class SetupPlan:
     def applied_change(self):
         """Detected garage edits start a new evaluation window."""
         if not self.pending_new_laps and self.pinned_findings:
-            self.reviewed_settings.add(self.finding_key(self.pinned_findings[0]))
+            current = self.pinned_findings[0]
+            self.reviewed_settings.add(self.finding_key(current))
+            self.review_history.append({
+                "car": self.identity[0] if self.identity else None,
+                "track": self.identity[1] if self.identity else None,
+                "topic": self.finding_key(current),
+                "state": "garage_change_detected_unverified_attribution",
+                "mode": self.mode,
+            })
         self.pending_new_laps = True
         self.clean_laps_since_change = 0
         self.note = (
@@ -165,7 +198,15 @@ class SetupPlan:
         if self.garage_active or self.pending_new_laps:
             return False
         if self.pinned_findings:
-            self.reviewed_settings.add(self.finding_key(self.pinned_findings[0]))
+            current = self.pinned_findings[0]
+            self.reviewed_settings.add(self.finding_key(current))
+            self.review_history.append({
+                "car": self.identity[0] if self.identity else None,
+                "track": self.identity[1] if self.identity else None,
+                "topic": self.finding_key(current),
+                "state": "skipped",
+                "mode": self.mode,
+            })
         else:
             options = self.available(findings)
             if options:
@@ -187,7 +228,7 @@ class SetupPlan:
             return deepcopy(self.pinned_findings)
         if self.garage_active or self.pending_new_laps:
             return []
-        return self.available(live_findings)[:1]
+        return self.available(live_findings)[:5]
 
     def rows(self, setup, live_findings):
         selected = self.findings(live_findings)
