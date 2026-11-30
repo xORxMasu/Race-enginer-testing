@@ -25,7 +25,8 @@ DOCUMENTED = {
     "spring perch": ("springperchoffset", "perchoffset"),
     "damper length": ("damperlength", "shocklength"),
     "bump stop": ("bumpstopgap", "bumprubbergap"),
-    "damping": ("bumpstiffness", "reboundstiffness", "bumpdamping", "rebounddamping",\n                "lscompdamping", "hscompdamping", "lsrbddamping", "hsrbddamping"),
+    "damping": ("bumpstiffness", "reboundstiffness", "bumpdamping", "rebounddamping",
+                "lscompdamping", "hscompdamping", "lsrbddamping", "hsrbddamping"),
     "drop gears": ("dropgear", "gearpair"),
 }
 # Additional *possible* controls. They remain unverified, even on the
