@@ -372,6 +372,27 @@ class Dashboard:
             justify="left",
         ).pack(fill="x", padx=22)
 
+    def _build_car_dynamics(self, parent):
+        header = panel(parent, "CAR DYNAMICS",
+                       "Measured shock motion, ride height, wheel-speed differences and G-forces")
+        header.pack(fill="x", padx=22, pady=(13, 12))
+        mklabel(header, "Data is gathered from iRacing while you drive. "
+                "Missing channels are marked unavailable, never guessed.",
+                10, MUTED, bg=SURFACE).pack(
+                    fill="x", padx=18, pady=(13, 15))
+        self.car_dynamics_text = self._text_box(parent)
+        self.car_dynamics_text.configure(font=(FONT, 11))
+        self.car_dynamics_text.configure(state="normal")
+        self.car_dynamics_text.insert("1.0",
+                                      "Connect to iRacing to collect car dynamics.")
+        self.car_dynamics_text.configure(state="disabled")
+
+    def render_car_dynamics(self, report):
+        self.car_dynamics_text.configure(state="normal")
+        self.car_dynamics_text.delete("1.0", "end")
+        self.car_dynamics_text.insert("1.0", report)
+        self.car_dynamics_text.configure(state="disabled")
+
     def _build_settings(self, parent):
         mklabel(parent, "SETTINGS", 19, PURPLE_LIGHT, bold=True).pack(
             fill="x", padx=22, pady=(18, 16))
@@ -560,6 +581,7 @@ class Dashboard:
         self.dynamics_text.delete("1.0", "end")
         self.dynamics_text.insert("1.0", report)
         self.dynamics_text.configure(state="disabled")
+        self.render_car_dynamics(report)
 
     def _reco_block(self, heading, subtitle):
         tk.Label(
@@ -581,11 +603,25 @@ class Dashboard:
         for frame in self.frames.values():
             frame.pack_forget()
         self.frames[page].pack(fill="both", expand=True)
-        for name, button in self.side_buttons.items():
-            button.configure(
-                bg=PURPLE if name == page else "#0c0912",
-                fg=TEXT if name == page else (MUTED if name in self.frames else "#635b6d"),
-            )
+        self.page_title.configure(text=page)
+        subtitles = {
+            "Dashboard": "Live session overview  •  Race telemetry",
+            "Lap Analysis": "Lap times  •  Sector comparisons  •  Consistency",
+            "Driver Analysis": "Measured driving habits  •  Coaching insights",
+            "Track Guide": "Track sectors  •  Corner observations",
+            "Setup Engineer": "Find it in the garage  •  Test it  •  Measure the result",
+            "Car Dynamics": "Suspension  •  Wheel speed  •  G-forces",
+            "Settings": "Display preferences  •  Local data",
+        }
+        self.page_subtitle.configure(text=subtitles.get(page, "Race Engineer"))
+        for name, (row, marker, glyph, item) in self.side_buttons.items():
+            active = name == page
+            bg = ACCENT_BG if active else SIDEBAR
+            marker.configure(bg=PURPLE if active else SIDEBAR)
+            for widget in (row, glyph, item):
+                widget.configure(bg=bg)
+            glyph.configure(fg=PURPLE_LIGHT if active else MUTED)
+            item.configure(fg=TEXT if active else MUTED)
 
     def show_sheet(self, name):
         if name not in ("Garage Setup", "Recommendations", "Results", "Evidence"):
