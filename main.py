@@ -569,9 +569,26 @@ def refresh_smart_advisor():
     )
     ui.plan_status.configure(text=live_status + "\n" + setup_plan.note)
     if not selected:
-        ui.goal_value.configure(
-            text=live_status
-        )
+        ui.goal_value.configure(text=live_status)
+        # Show real sensor calculations directly in the visible Setup Engineer
+        # card, instead of asking the driver to navigate away while racing.
+        measured, _ = dynamics_analyzer.observations()
+        shocks = [
+            metric for metric in measured
+            if metric.get("metric") == "p95 shock velocity"
+        ]
+        if shocks:
+            live_shocks = ", ".join(
+                f"{metric['wheel']} {metric['value']:.3f} m/s"
+                for metric in shocks[:4]
+            )
+            ui.expected_value.configure(
+                text="LIVE SUSPENSION — p95 absolute shock speed\n" +
+                live_shocks +
+                "\nThese are measured velocities, not proof a damper "
+                "should be stiffened or softened. Setup advice requires "
+                "repeatable corner evidence and a verified garage control."
+            )
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
