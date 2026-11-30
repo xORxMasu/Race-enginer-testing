@@ -4,6 +4,8 @@ Conservative, driver-reported handling guidance only. Garage availability and
 numeric setting ranges must be checked against the selected car in iRacing.
 """
 
+from v8_garage_profiles import car_id, KNOWN_CARS
+
 CATEGORIES = {
     "Front": (
         "Front springs / dampers", "Front anti-roll bar", "Front ride height",
@@ -64,11 +66,9 @@ def recommendation(symptom):
 
 def verified_car(car):
     """Identify the targeted cars without guessing which garage fields exist."""
-    name = str(car or "").lower()
-    if "commodore" in name and "vf" in name:
-        return "Holden VF Commodore (legacy)"
-    if "falcon" in name and "fg" in name:
-        return "Ford FG Falcon (legacy)"
+    identity = car_id(car)
+    if identity:
+        return KNOWN_CARS[identity]
     return "Unknown or unverified car"
 
 
