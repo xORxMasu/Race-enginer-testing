@@ -803,6 +803,9 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             ui.show_sheet("Results")
             refresh_setup_results()
             ui.show_sheet("Recommendations")
+            refresh_smart_advisor()
+            assert ui.plan_status.cget("text"), "Live setup status is not visible"
+            assert ui.goal_value.cget("text"), "Live coaching card is empty"
             refresh_garage_sheet(force=True)
         finally:
             close()
