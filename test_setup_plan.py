@@ -85,7 +85,7 @@ class PinnedPlanTests(unittest.TestCase):
         plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         choices = FINDING + [second]
         plan.enter_garage(choices, BASE_SETUP)
-        plan.applied_change()
+        plan.applied_change((("Chassis/Rear/ARB", "4", "3"),))
         self.assertTrue(plan.leave_garage())
         self.assertFalse(plan.refresh_after_laps(choices, CHANGED_SETUP, 1))
         self.assertEqual(plan.findings(choices)[0]["setting"], "Rear anti-roll bar")
@@ -98,7 +98,7 @@ class PinnedPlanTests(unittest.TestCase):
         plan = SetupPlan()
         plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
-        plan.applied_change()
+        plan.applied_change((("Chassis/Rear/ARB", "4", "3"),))
         plan.leave_garage()
         self.assertTrue(plan.refresh_after_laps(FINDING, CHANGED_SETUP, 2))
         self.assertEqual(plan.findings(FINDING), [])
@@ -151,6 +151,24 @@ class PinnedPlanTests(unittest.TestCase):
         plan.capture(FINDING, BASE_SETUP)
         self.assertEqual(plan.pinned_findings, [])
         self.assertEqual(plan.rows(BASE_SETUP, FINDING)["CHASSIS"][0]["reason"], "")
+
+    def test_unrelated_garage_change_is_not_misattributed(self):
+        plan = SetupPlan()
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.applied_change((("Drivetrain/BrakeBias", "55.0%", "54.9%"),))
+        self.assertEqual(plan.review_history[-1]["topic"], "unattributed garage edit")
+        self.assertNotIn("rear anti-roll bar", plan.reviewed_settings)
+        self.assertEqual(plan.review_history[-1]["state"], "unattributed_garage_change_detected")
+
+    def test_exact_pinned_field_change_is_attributed_without_pace_claim(self):
+        plan = SetupPlan()
+        plan.reset_identity(("Ford FG Falcon - 2014", "Bathurst", 0))
+        plan.enter_garage(FINDING, BASE_SETUP)
+        plan.applied_change((("Chassis/Rear/ARB", "4", "3"),))
+        self.assertIn("rear anti-roll bar", plan.reviewed_settings)
+        self.assertEqual(plan.review_history[-1]["topic"], "rear anti-roll bar")
+        self.assertIn("outcome_unverified", plan.review_history[-1]["state"])
 
     def test_switch_car_does_not_reuse_previous_setup(self):
         plan = SetupPlan()
