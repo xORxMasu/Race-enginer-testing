@@ -1,5 +1,5 @@
 import unittest
-from garage_sheet import rows_from_setup, suggested_rows, summarize_sheet
+from garage_sheet import rows_from_setup, suggested_rows, summarize_sheet\nfrom v8_garage_profiles import car_id, field_evidence
 
 SAMPLE = {
     "Tires": {"LeftFront": {"ColdPressure": "145 kPa", "LastHotPressure": "159 kPa"}},
@@ -13,7 +13,7 @@ SAMPLE = {
 def flagged(groups):
     return [r for rows in groups.values() for r in rows if r["reason"]]
 
-class GarageSheetTests(unittest.TestCase):
+class GarageSheetTests(unittest.TestCase):\n    def test_supported_car_ids(self):\n        self.assertEqual(car_id("Holden VF Commodore - 2014"), "holden_vf_2014")\n        self.assertEqual(car_id("Ford FG Falcon - 2014"), "ford_fg_2014")\n        self.assertIsNone(car_id("Ferrari GT3"))\n\n    def test_unknown_car_no_diagnostic_candidate(self):\n        self.assertEqual(flagged(suggested_rows(SAMPLE, [{"setting":"Front grip"}], car="Ferrari GT3")), [])\n\n    def test_documented_perch_is_not_verified_legal_target(self):\n        data = field_evidence("Holden VF Commodore - 2014", ("Chassis","Front","SpringPerchOffset"))\n        self.assertEqual(data["status"], "historically_documented_live_unverified")\n        self.assertIsNone(data["legal_values"])\n\n    def test_readout_is_not_adjustable(self):\n        self.assertEqual(field_evidence("Ford FG Falcon - 2014", ("Chassis","Front","RideHeight"))["status"], "measurement_or_unknown")\n
     def test_never_invents_missing_setup(self):
         self.assertEqual(summarize_sheet(suggested_rows(None, [{"setting":"Front grip"}]))[0], 0)
 
