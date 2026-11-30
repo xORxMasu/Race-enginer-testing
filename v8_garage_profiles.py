@@ -32,14 +32,14 @@ DOCUMENTED = {
 # Additional *possible* controls. They remain unverified, even on the
 # intended cars, until explicit legal garage values are captured.
 POSSIBLE = {
-    "anti-roll bar": ("arb", "antirollbar"),
+    "anti-roll bar": ("arb", "antirollbar", "arbdiameter", "arbarmsetting", "arbpreload"),
     "toe": ("toe", "toein", "toeout"),
     "camber": ("camber",),
     "caster": ("caster",),
-    "brake bias": ("brakebias", "brakebalance"),
+    "brake bias": ("brakebias", "brakebalance", "brakepressurebias"),
     "tire pressure": ("coldpressure", "startingpressure"),
     "differential": ("diffpreload", "differentialpreload"),
-    "aero": ("wingangle", "rearwing"),
+    "aero": ("wingangle", "rearwing", "wingsetting"),
 }
 # Displayed measurements are NOT directly actionable controls. This list
 # intentionally does not ban all generic 'pressure' or 'spring' values.
