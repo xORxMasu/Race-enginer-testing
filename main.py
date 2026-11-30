@@ -624,7 +624,7 @@ def tick():
                 experiment_changes = setup_tracker.changes
                 # Display and pin the plan first. Garage changes can occur before
                 # the driver has had time to read or apply the suggested settings.
-                setup_plan.applied_change()
+                setup_plan.applied_change(setup_tracker.changes)
                 persist_setup_reviews()
                 dynamics_analyzer.reset()
                 if not in_garage:
