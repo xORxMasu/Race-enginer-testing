@@ -7,13 +7,13 @@ directly into a numeric optimizer without independent garage validation.
 from html import unescape
 import re
 
-HEADING = re.compile(r"<h2\\b[^>]*>(.*?)</h2\\s*>", re.I | re.S)
-BREAK = re.compile(r"<br\\s*/?>", re.I)
-UNDERLINED = re.compile(r"<u\\b[^>]*>(.*?)</u\\s*>", re.I | re.S)
+HEADING = re.compile(r"<h2\b[^>]*>(.*?)</h2\s*>", re.I | re.S)
+BREAK = re.compile(r"<br\s*/?>", re.I)
+UNDERLINED = re.compile(r"<u\b[^>]*>(.*?)</u\s*>", re.I | re.S)
 TAG = re.compile(r"<[^>]*>")
 
 def clean(fragment):
-    return re.sub(r"\\s+", " ", unescape(TAG.sub("", fragment))).strip()
+    return re.sub(r"\s+", " ", unescape(TAG.sub("", fragment))).strip()
 
 def field_key(label):
     return "".join(
@@ -36,13 +36,13 @@ def parse_export(source):
         raise ValueError("No recognizable garage sections")
     title = clean(sections[0].group(1))
     header = re.search(
-        r"(?is)(.*?)\\s+setup:\\s*(.*?)\\s+track:\\s*(.+)$", title
+        r"(?is)(.*?)\s+setup:\s*(.*?)\s+track:\s*(.+)$", title
     )
     if not header:
         raise ValueError("Missing car, setup or track metadata")
     car, setup_name, track = (part.strip() for part in header.groups())
     car = re.sub(
-        r"(?i)^iRacing\\.com Motorsport Simulations\\s+", "", car
+        r"(?i)^iRacing\.com Motorsport Simulations\s+", "", car
     ).strip()
     setup = {"Tires": {}, "Chassis": {}}
     phase = "Tires"
