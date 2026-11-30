@@ -49,7 +49,7 @@ class CornerTests(unittest.TestCase):
         drive(a, 2, 20)
         findings, _ = a.findings()
         self.assertTrue(findings)
-        self.assertEqual(findings[0]["setting"], "Rear anti-roll bar")
+        self.assertEqual(findings[0]["setting"], "Rear traction")
         self.assertIn("TEST ORDER", a.plan())
         self.assertNotIn("Understeer diagnosed", a.plan())
 
@@ -69,7 +69,7 @@ class CornerTests(unittest.TestCase):
             analyzer.sample("Holden VF Commodore", "Test Track",
                             sample(lap + 1, 0, base + 20))
         findings, _ = analyzer.findings()
-        self.assertTrue(any(f["setting"] == "Front anti-roll bar" for f in findings))
+        self.assertTrue(any(f["setting"] == "Front grip" for f in findings))
 
     def test_new_setup_baseline_clears_previous_findings(self):
         analyzer = CornerAnalyzer()
