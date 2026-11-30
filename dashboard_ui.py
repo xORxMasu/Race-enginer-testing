@@ -918,11 +918,22 @@ class Dashboard:
             self.garage_guide_values.configure(
                 text="CURRENT   " + str(guide_row.get("current", "—"))
                      + "\nSUGGESTED   " + str(guide_row.get("suggested", "—")))
-            self.garage_guide_steps.configure(
-                text="1. Open the iRacing garage.\n\n"
-                     "2. Follow the exact path shown above.\n\n"
-                     "3. Check the legal increment and enter the test value.\n\n"
-                     "4. Run clean laps and compare results.")
+            inspect_only = str(guide_row.get("suggested", "")).startswith("Inspect only")
+            if inspect_only:
+                instructions = (
+                    "1. Review this telemetry-supported investigation.\n\n"
+                    "2. Find the displayed field in the iRacing garage.\n\n"
+                    "3. No validated numerical change is available yet.\n\n"
+                    "4. Do not guess values or edit locked controls."
+                )
+            else:
+                instructions = (
+                    "1. Confirm this option is editable in the current session.\n\n"
+                    "2. Verify the displayed selectable value.\n\n"
+                    "3. Apply one legal change manually.\n\n"
+                    "4. Compare new clean laps against the baseline."
+                )
+            self.garage_guide_steps.configure(text=instructions)
         else:
             self.garage_guide_title.configure(text="No supported adjustment yet")
             self.garage_guide_path.configure(

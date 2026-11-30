@@ -4,6 +4,8 @@ Conservative, driver-reported handling guidance only. Garage availability and
 numeric setting ranges must be checked against the selected car in iRacing.
 """
 
+from v8_garage_profiles import car_id, KNOWN_CARS
+
 CATEGORIES = {
     "Front": (
         "Front springs / dampers", "Front anti-roll bar", "Front ride height",
@@ -21,27 +23,25 @@ GUIDANCE = {
     "Understeer on corner entry": (
         "Drivetrain", "Brake bias",
         "First check entry speed, trail braking, and lockups. If the car consistently "
-        "pushes under braking, test a small rearward brake bias adjustment if available.",
+        "pushes under braking, review brake bias availability and allowable values before any controlled test.",
     ),
     "Oversteer on corner entry": (
         "Drivetrain", "Brake bias",
         "First check brake release and downshifts. If rear instability repeats, "
-        "test a small forward brake bias adjustment if available.",
+        "review brake bias availability and allowable values before any controlled test.",
     ),
     "Understeer mid-corner": (
         "Front", "Front anti-roll bar",
-        "At steady throttle and similar entry speed, a one-step softer front "
-        "anti-roll bar setting may improve front grip, if adjustable.",
+        "At steady throttle and similar entry speed, review tires, springs, dampers and front roll balance. The telemetry cannot prove which adjustment to make.",
     ),
     "Oversteer mid-corner": (
         "Rear", "Rear anti-roll bar",
-        "At steady throttle, a one-step softer rear anti-roll bar may improve "
-        "rear stability, if adjustable.",
+        "At steady throttle, review tires, springs, damping and rear roll balance before selecting an adjustable control.",
     ),
     "Oversteer on corner exit": (
         "Rear", "Rear anti-roll bar",
         "Check throttle application and gear choice. If rear traction remains "
-        "limited, test one softer rear anti-roll bar setting, if adjustable.",
+        "limited, investigate rear tires, springs, damping and differential where adjustable.",
     ),
     "Poor straight-line speed": (
         "Drivetrain", "Gearing",
@@ -51,7 +51,7 @@ GUIDANCE = {
     "Unstable under braking": (
         "Drivetrain", "Brake bias",
         "Check lockups and downshifts. If rear braking instability repeats, "
-        "test a small forward brake-bias adjustment, if available.",
+        "check legal brake bias settings only after confirming the instability source.",
     ),
 }
 
@@ -66,11 +66,9 @@ def recommendation(symptom):
 
 def verified_car(car):
     """Identify the targeted cars without guessing which garage fields exist."""
-    name = str(car or "").lower()
-    if "commodore" in name and "vf" in name:
-        return "Holden VF Commodore (legacy)"
-    if "falcon" in name and "fg" in name:
-        return "Ford FG Falcon (legacy)"
+    identity = car_id(car)
+    if identity:
+        return KNOWN_CARS[identity]
     return "Unknown or unverified car"
 
 

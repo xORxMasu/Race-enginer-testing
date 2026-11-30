@@ -49,7 +49,7 @@ class CornerTests(unittest.TestCase):
         drive(a, 2, 20)
         findings, _ = a.findings()
         self.assertTrue(findings)
-        self.assertEqual(findings[0]["setting"], "Rear anti-roll bar")
+        self.assertEqual(findings[0]["setting"], "Rear traction")
         self.assertIn("TEST ORDER", a.plan())
         self.assertNotIn("Understeer diagnosed", a.plan())
 
@@ -69,7 +69,7 @@ class CornerTests(unittest.TestCase):
             analyzer.sample("Holden VF Commodore", "Test Track",
                             sample(lap + 1, 0, base + 20))
         findings, _ = analyzer.findings()
-        self.assertTrue(any(f["setting"] == "Front anti-roll bar" for f in findings))
+        self.assertTrue(any(f["setting"] == "Front grip" for f in findings))
 
     def test_new_setup_baseline_clears_previous_findings(self):
         analyzer = CornerAnalyzer()
@@ -79,6 +79,26 @@ class CornerTests(unittest.TestCase):
         analyzer.new_setup_baseline()
         self.assertFalse(analyzer.findings()[0])
         self.assertIn("setup", analyzer.last_note.lower())
+
+    def test_incident_changing_lap_rejected(self):
+        a = CornerAnalyzer()
+        for i in range(200):
+            values = sample(1, i, 0)
+            values["PlayerCarMyIncidentCount"] = 0 if i < 120 else 1
+            values["PlayerTrackSurface"] = 3
+            a.sample("Holden VF Commodore", "Test Track", values)
+        a.sample("Holden VF Commodore", "Test Track", sample(2, 0, 20))
+        self.assertEqual(len(a.recent), 0)
+        self.assertIn("Incident count changed", a.last_note)
+
+    def test_surface_offtrack_rejects_lap(self):
+        a = CornerAnalyzer()
+        for i in range(200):
+            values = sample(1, i, 0)
+            values["PlayerTrackSurface"] = 0 if i == 100 else 3
+            a.sample("Holden VF Commodore", "Test Track", values)
+        a.sample("Holden VF Commodore", "Test Track", sample(2, 0, 20))
+        self.assertEqual(len(a.recent), 0)
 
     def test_pit_lap_rejected(self):
         a = CornerAnalyzer()

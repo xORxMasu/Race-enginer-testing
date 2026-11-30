@@ -1,10 +1,11 @@
 """Structured iRacing garage sheet from SDK CarSetup session YAML.
 
 Never create a fake current number. Preserve the units and value text exposed
-by iRacing. Numeric proposals are conservative experiments, not guaranteed
-legal steps; all other proposed controls use readable directional guidance.
+by iRacing. All numeric changes are blocked until a current-session, car-specific legal
+options profile has been independently verified.
 """
 import re
+from v8_garage_profiles import car_id, field_evidence
 
 TABS = ("TIRES / AERO", "CHASSIS", "DAMPERS", "DRIVETRAIN", "OTHER")
 SKIP_LEAVES = {"SetupName", "Notes", "Comment", "FileName", "UpdateCount", "Version"}
@@ -66,74 +67,93 @@ def rows_from_setup(setup):
     return result
 
 
-def _field_is(path, *pieces):
-    compact = re.sub(r"[^a-z0-9]", "", " ".join(path).lower())
-    return any(re.sub(r"[^a-z0-9]", "", part.lower()) in compact for part in pieces)
+# Garage telemetry exposes field values, not whether a control is editable,
+# or its permitted legal increments. Never infer one from a displayed number.
+# These are investigation candidates, *not* instructions to alter a setting.
+MEASUREMENTS = (
+    "last", "hotpressure", "temp", "wear", "rideheight", "cornerweight",
+    "crossweight", "deflection", "load", "velocity",
+)
+INVESTIGATIONS = {
+    "front anti-roll bar": ("front", ("arb",)),
+    "rear anti-roll bar": ("rear", ("arb",)),
+    "brake bias": ("any", ("brakebias", "brakebalance", "brakepressurebias")),
+    "front grip": ("front", ("spring", "camber", "toe", "arb", "bump", "rebound")),
+    "rear traction": ("rear", ("spring", "rebound", "bump", "arb", "toe")),
+    "braking stability": ("any", ("brakebias", "brakebalance", "brakepressurebias")),
+}
 
-
-def _integer_click(value):
-    """Only a bare integral count may support a +/-1 trial.
-
-    Length, stiffness or physical ARB values do not define the allowed step.
-    Even with an integer, the direction that softens the bar is not guaranteed.
-    """
-    match = re.fullmatch(r"\s*(\d{1,3})\s*", str(value))
-    return int(match.group(1)) if match else None
-
-
-def _numerical_proposal(row, finding, mode="Fine Tuning"):
-    setting = str(finding.get("setting", "")).lower()
-    signal = str(finding.get("signal", "")).lower()
-    path = row["path"]
-
-    if setting in ("rear anti-roll bar", "front anti-roll bar"):
-        end = "rear" if setting.startswith("rear") else "front"
-        if not (_field_is(path, "arb", "antiroll") and _field_is(path, end)):
-            return None
-        value = _integer_click(row["current"])
-        if value is not None and value > 0:
-            # A count is not a validated legal garage click scale. Propose a
-            # visibly provisional experiment, never infer softer from lower.
-            strong = finding.get("votes", 0) >= 3 and finding.get("laps", 0) >= 3
-            delta = min(value, 2 if mode == "Build Setup" and strong else 1)
-            return (
-                str(value - delta),
-                f"Provisional {delta}-count decrease TEST; verify legal steps, "
-                "direction and range in this car's garage. Not guaranteed softer."
-            )
-        return ("Check softer option", "Current value is not a numbered click or valid step is unknown.")
-
-    if setting == "brake bias" and _field_is(path, "brakebias", "brakebalance", "brakepressurebias"):
-        match = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)\s*%\s*", row["current"])
-        if match and "braking" in signal:
-            current = float(match.group(1))
-            strong = finding.get("votes", 0) >= 3 and finding.get("laps", 0) >= 3
-            delta = 0.3 if mode == "Build Setup" and strong else 0.1
-            proposed = current + delta
-            if 0 <= proposed <= 100:
-                return (
-                    f"{proposed:.1f}%",
-                    f"Provisional +{delta:.1f} percentage-point test; confirm allowed garage step and direction."
-                )
-        return ("Verify available step", "Brake bias value or legal step unavailable.")
-
-    # No invented numeric target for a continuous setting with unknown legal range.
+def _candidate(row, finding):
+    """A visible SDK value is NOT proof that it can be edited in the garage."""
+    name = str(finding.get("setting", "")).strip().lower()
+    family, keys = INVESTIGATIONS.get(name, (None, ()))
+    if not family:
+        return None
+    path = tuple(str(p).lower() for p in row.get("path", ()))
+    if not path:
+        return None
+    # Match the leaf (rather than an unrelated parent named 'Brake', etc.).
+    leaf = re.sub(r"[^a-z0-9]", "", path[-1])
+    if any(bad in leaf for bad in MEASUREMENTS):
+        return None
+    full = re.sub(r"[^a-z0-9]", "", " ".join(path))
+    if family == "front" and "front" not in full and not any(
+        x in full for x in ("leftfront", "rightfront", "lf", "rf")
+    ):
+        return None
+    if family == "rear" and "rear" not in full and not any(
+        x in full for x in ("leftrear", "rightrear", "lr", "rr")
+    ):
+        return None
+    evidence = field_evidence(row.get("_car"), row["path"]) if row.get("_car") else None
+    if evidence and not evidence["family"]:
+        return None
+    for rank, key in enumerate(keys):
+        if key in leaf:
+            return rank
     return None
 
 
-def suggested_rows(setup, findings, mode="Fine Tuning"):
+def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
+    """Select diagnostic investigations without inventing legal values.
+
+    The iRacing CarSetup SDK exposes current readings but does not validate
+    editability, minimum/maximum, or click increments for arbitrary cars.
+    Until a control has a separately validated capability profile, an exact
+    target must never be generated. This protects both 2014 V8 Supercars.
+    """
     groups = rows_from_setup(setup)
-    # Display only the highest-ranked experiment per actual garage field.
-    # New current CarSetup values automatically become the starting point.
+    if car is not None and not car_id(car):
+        # Unsupported cars show garage readings, but receive no setup advice.
+        return groups
+    all_rows = [r for items in groups.values() for r in items]
+    if car is not None:
+        for row in all_rows:
+            row["_car"] = car
     for finding in list(findings or [])[:8]:
-        for group in groups.values():
-            for row in group:
-                if row["reason"]:
-                    continue
-                proposal = _numerical_proposal(row, finding, mode=mode)
-                if proposal:
-                    row["suggested"], row["reason"] = proposal
-                    row["provisional"] = True
+        candidates = [
+            (rank, idx, row)
+            for idx, row in enumerate(all_rows)
+            if not row["reason"]
+            for rank in [_candidate(row, finding)]
+            if rank is not None
+            and (car is None or field_evidence(car, row["path"])["status"]
+                 not in ("unsupported", "measurement_or_unknown"))
+        ]
+        if not candidates:
+            continue
+        _, _, row = min(candidates, key=lambda item: (item[0], item[1]))
+        row["diagnostic_topic"] = str(finding.get("setting", "")).strip().lower()
+        row["suggested"] = "Inspect only — no verified target"
+        row["reason"] = (
+            "Diagnostic candidate based on " + str(finding.get("signal", "observed behavior"))
+            + ". The CarSetup value is not proof this control is adjustable. "
+            "Confirm the garage control and its legal choices; no numerical "
+            "change is authorized by this analysis."
+        )
+        row["provisional"] = True
+    for row in all_rows:
+        row.pop("_car", None)
     return groups
 
 

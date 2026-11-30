@@ -61,6 +61,14 @@ class CornerAnalyzer:
             if any(x["pit"] for x in previous):
                 self.last_note = "Pit/off-track samples; skipped automatic corner analysis."
                 return False
+            recorded_incidents = [
+                x["incidents"] for x in previous if x.get("incidents") is not None
+            ]
+            if recorded_incidents and (
+                max(recorded_incidents) != min(recorded_incidents)
+            ):
+                self.last_note = "Incident count changed during lap; setup evidence rejected."
+                return False
             if any(b["pct"] < a["pct"] for a, b in zip(previous, previous[1:])):
                 return False
             corners = detect_corners(previous)
@@ -78,7 +86,13 @@ class CornerAnalyzer:
             "lat": num(v.get("LatAccel")),
             "throttle": num(v.get("Throttle")),
             "brake": num(v.get("Brake")),
-            "pit": v.get("OnPitRoad") is True or v.get("IsOnTrack") is not True,
+            "pit": (
+                v.get("OnPitRoad") is True
+                or v.get("IsOnTrack") is not True
+                or v.get("IsOnTrackCar") is False
+                or v.get("PlayerTrackSurface") not in (None, 3)
+            ),
+            "incidents": num(v.get("PlayerCarMyIncidentCount")),
         })
         # Bound memory in case the sim is paused for hours.
         if len(self.samples) > 25000:
@@ -104,20 +118,18 @@ class CornerAnalyzer:
                 continue
             for field, label, area, setting, action in (
                 ("exit_corrections", "Repeated steering corrections on throttle",
-                 "Rear", "Rear anti-roll bar",
-                 "Review rear traction and throttle technique first. If repeated "
-                 "with matched conditions, test one softer rear anti-roll-bar "
-                 "setting only if available."),
+                 "Rear", "Rear traction",
+                 "Investigate rear traction and throttle technique. Review tires, "
+                 "springs, dampers and roll balance, subject to actual garage availability."),
                 ("entry_corrections", "Repeated steering corrections during braking",
-                 "Drivetrain", "Brake bias",
-                 "Review trail braking and downshifts first. If rear instability "
-                 "is confirmed by the driver, consider a small forward brake-bias "
-                 "test if the garage offers it."),
+                 "Drivetrain", "Braking stability",
+                 "Review trail braking and downshifts. Confirm actual braking instability "
+                 "with driver feedback before investigating available brake controls."),
                 ("mid_corrections", "Repeated steering adjustments at steady mid-corner",
-                 "Front", "Front anti-roll bar",
-                 "Check steering inputs and entry speed first. Repeated mid-corner "
-                 "corrections may warrant a one-setting front bar experiment "
-                 "if this is a supported adjustment; they do not prove understeer."),
+                 "Front", "Front grip",
+                 "Check steering inputs and entry speed first. Examine tire grip and "
+                 "front suspension evidence before considering any garage change; "
+                 "steering corrections alone do not prove understeer."),
             ):
                 votes = sum(1 for c in group if c[field] >= 2)
                 if votes >= 2 and votes >= (len(group) + 1) // 2:

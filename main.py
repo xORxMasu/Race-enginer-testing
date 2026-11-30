@@ -23,13 +23,14 @@ from track_guide import guide_data, guide_report
 from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
+from live_setup_coach import live_coaching_status
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.2-beta"
+VERSION = "0.9.3-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -37,6 +38,12 @@ ROOT.mkdir(parents=True, exist_ok=True)
 db = sqlite3.connect(ROOT / "telemetry.sqlite3")
 db.execute("CREATE TABLE IF NOT EXISTS samples (session TEXT, captured REAL, payload TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS laps (captured REAL, car TEXT, track TEXT, payload TEXT)")
+# Local audit trail: an observed garage edit is NOT proof that a specific
+# suggestion was applied or that performance improved.
+db.execute(
+    "CREATE TABLE IF NOT EXISTS setup_reviews "
+    "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
+)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -100,6 +107,29 @@ dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 setup_plan = SetupPlan()
 setup_plan.set_mode("Build Setup")
+persisted_review_count = 0
+
+
+def persist_setup_reviews():
+    """Store newly recorded local events, without changing setup values."""
+    global persisted_review_count
+    pending = setup_plan.review_history[persisted_review_count:]
+    if not pending:
+        return
+    db.executemany(
+        "INSERT INTO setup_reviews VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (
+                time.time(), str(event.get("car") or ""),
+                str(event.get("track") or ""),
+                str(event.get("topic") or ""),
+                str(event.get("state") or ""), str(event.get("mode") or ""),
+            )
+            for event in pending
+        ],
+    )
+    db.commit()
+    persisted_review_count += len(pending)
 experiment_before = []
 experiment_after = []
 experiment_changes = ()
@@ -107,6 +137,7 @@ keys = [
     "SessionTime", "SessionNum", "Lap", "LapDistPct", "LapLastLapTime",
     "LapBestLapTime", "Speed", "RPM", "Gear", "Throttle", "Brake",
     "SteeringWheelAngle", "YawRate", "LatAccel", "LongAccel",
+    "PlayerTrackSurface", "PlayerCarMyIncidentCount", "IsOnTrackCar",
     "FuelLevel", "LFtempCL", "LFtempCM", "LFtempCR",
     "RFtempCL", "RFtempCM", "RFtempCR", "LRtempCL",
     "LRtempCM", "LRtempCR", "RRtempCL", "RRtempCM",
@@ -427,7 +458,7 @@ def refresh_setup(*_args):
     notes = [
         "GARAGE / SETUP ENGINEER",
         "Mode: " + setup_plan.mode,
-        "Car: " + verified_car(name),
+        "Car: " + verified_car((latest.get("car_path") or name) if latest else name),
         "Track: " + str(current_track),
         "",
         "Save baseline before making setup changes.",
@@ -465,6 +496,7 @@ def refresh_track_guide():
 def next_setup_suggestion():
     live_findings, _ = corner_analyzer.findings()
     if setup_plan.skip_current(live_findings, latest.get("setup") if latest else None):
+        persist_setup_reviews()
         refresh_setup()
         refresh_smart_advisor()
 
@@ -478,8 +510,15 @@ def refresh_smart_advisor():
     selected = setup_plan.findings(findings)
     lines = [
         "SETUP ENGINEER — EXPERIMENT QUEUE",
-        "Car: " + verified_car(name),
+        "Car: " + verified_car((latest.get("car_path") or name) if latest else name),
         "Track: " + str(latest.get("track", "Not connected") if latest else "Not connected"),
+        "",
+        "LIVE ANALYSIS",
+        live_coaching_status(
+            latest.get("car_path") or name if latest else None,
+            latest.get("telemetry") if latest else {},
+            corner_analyzer, setup_plan
+        ),
         "",
         "NEXT ACTION",
         setup_plan.note,
@@ -495,6 +534,11 @@ def refresh_smart_advisor():
     ]
     if selected:
         item = selected[0]
+        if len(selected) > 1:
+            lines.append(
+                "Other evidence-backed investigations: " +
+                ", ".join(str(x.get("setting", "unknown")) for x in selected[1:5])
+            )
         lines.extend([
             str(item["setting"]) + " • near " + f"{item['pct']:.1f}%" + " lap",
             str(item.get("signal", "Repeatable observation")),
@@ -509,12 +553,42 @@ def refresh_smart_advisor():
         "", "QUEUE",
         f"Other unreviewed setup areas: {max(0, len({item.get('setting') for item in remaining}) - (1 if selected else 0))}",
         f"Reviewed this session: {len(setup_plan.reviewed_settings)}",
+        f"Local review history: {len(setup_plan.review_history)} event(s) (not proof of pace improvement)",
         "Use Next supported suggestion to skip an experiment, or change",
         "a setting and complete two clean laps to review the next one.",
         "",
         "No automatic garage writes or guaranteed time gains.",
     ])
     show_text(advisor_text, "\n".join(lines))
+    # These are the ACTUAL visible widgets on the current dashboard.
+    # advisor_text above is a legacy compatibility sink and is hidden.
+    live_status = live_coaching_status(
+        latest.get("car_path") or name if latest else None,
+        latest.get("telemetry") if latest else {},
+        corner_analyzer, setup_plan,
+    )
+    ui.plan_status.configure(text=live_status + "\n" + setup_plan.note)
+    if not selected:
+        ui.goal_value.configure(text=live_status)
+        # Show real sensor calculations directly in the visible Setup Engineer
+        # card, instead of asking the driver to navigate away while racing.
+        measured, _ = dynamics_analyzer.observations()
+        shocks = [
+            metric for metric in measured
+            if metric.get("metric") == "p95 shock velocity"
+        ]
+        if shocks:
+            live_shocks = ", ".join(
+                f"{metric['wheel']} {metric['value']:.3f} m/s"
+                for metric in shocks[:4]
+            )
+            ui.expected_value.configure(
+                text="LIVE SUSPENSION — p95 absolute shock speed\n" +
+                live_shocks +
+                "\nThese are measured velocities, not proof a damper "
+                "should be stiffened or softened. Setup advice requires "
+                "repeatable corner evidence and a verified garage control."
+            )
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
@@ -571,7 +645,10 @@ def tick():
             track.configure(text="Track: " + location)
             refresh_live_header(vals)
             dynamics_analyzer.sample(name, location, vals, latest["available_variables"])
-            identity = (name, location, vals.get("SessionNum"))
+            # The SDK's CarPath is the stable vehicle identifier; the display
+            # name can differ from the internal 2014 V8 car name.
+            setup_car = driver.get("CarPath") or name
+            identity = (setup_car, location, vals.get("SessionNum"))
             if setup_plan.identity != identity:
                 experiment_before, experiment_after, experiment_changes = [], [], ()
             setup_plan.reset_identity(identity)
@@ -580,7 +657,7 @@ def tick():
             if in_garage:
                 setup_plan.enter_garage(before_findings, latest["setup"])
             setup_changed = setup_tracker.sample(
-                name, location, vals.get("SessionNum"), latest["setup"]
+                setup_car, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
                 experiment_before = list(analyzer.recent)
@@ -588,7 +665,8 @@ def tick():
                 experiment_changes = setup_tracker.changes
                 # Display and pin the plan first. Garage changes can occur before
                 # the driver has had time to read or apply the suggested settings.
-                setup_plan.applied_change()
+                setup_plan.applied_change(setup_tracker.changes)
+                persist_setup_reviews()
                 dynamics_analyzer.reset()
                 if not in_garage:
                     corner_analyzer.new_setup_baseline()
@@ -613,7 +691,10 @@ def tick():
             corner_completed = corner_analyzer.sample(name, location, vals)
             if corner_completed and not in_garage and not setup_plan.pending_new_laps:
                 new_findings, _ = corner_analyzer.findings()
-                setup_plan.refresh_after_laps(new_findings, latest["setup"], 0)
+                # Automatically pin supported findings during the live stint.
+                # One session is enough: the driver never has to export files
+                # or repeatedly return to the garage to request analysis.
+                setup_plan.capture(new_findings, latest["setup"])
             completed_lap = analyzer.sample(name, location, vals)
             completed_position_lap = position_analyzer.sample(name, location, vals, split_info)
             if corner_completed:
@@ -673,12 +754,19 @@ def tick():
         refresh_diagnostics()
         if latest:
             refresh_garage_sheet()
+            if ui.frames["Setup Engineer"].winfo_manager():
+                # Update live progress while the car is on track, not only at
+                # lap boundaries. The current UI structure is unchanged.
+                refresh_smart_advisor()
+                if setup_plan.pinned_findings:
+                    refresh_setup()
         if ui.frames["Car Dynamics"].winfo_manager() or (ui.mode == "Evidence" and ui.frames["Setup Engineer"].winfo_manager()):
             refresh_dynamics()
         if ui.frames["Track Guide"].winfo_manager():
             refresh_track_guide()
         tick._last_ui = now
-    app.after(100, tick)
+    # Sample the SDK up to 20 Hz. UI rendering stays throttled to 2 Hz.
+    app.after(50, tick)
 
 
 def close():
@@ -715,6 +803,9 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             ui.show_sheet("Results")
             refresh_setup_results()
             ui.show_sheet("Recommendations")
+            refresh_smart_advisor()
+            assert ui.plan_status.cget("text"), "Live setup status is not visible"
+            assert ui.goal_value.cget("text"), "Live coaching card is empty"
             refresh_garage_sheet(force=True)
         finally:
             close()

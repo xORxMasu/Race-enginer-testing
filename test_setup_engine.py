@@ -13,7 +13,7 @@ class SetupEngineerTests(unittest.TestCase):
 
     def test_no_made_up_numeric_setting(self):
         r = recommendation("Oversteer on corner exit")
-        self.assertIn("if", r["advice"].lower())
+        self.assertIn("investigate", r["advice"].lower())
         self.assertEqual(r["category"], "Rear")
 
     def test_legacy_car_detection(self):
