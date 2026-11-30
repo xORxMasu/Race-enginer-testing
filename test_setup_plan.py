@@ -18,7 +18,7 @@ def get_row(groups, name="ARB"):
 class PinnedPlanTests(unittest.TestCase):
     def test_garage_entry_does_not_erase_suggestion(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.capture(FINDING, BASE_SETUP)
         self.assertIn("Inspect only", get_row(plan.rows(BASE_SETUP, FINDING))["suggested"])
         plan.enter_garage(FINDING, BASE_SETUP)
@@ -28,7 +28,7 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_changing_value_does_not_move_target(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
         plan.applied_change()
         rows = plan.rows(CHANGED_SETUP, [])
@@ -41,7 +41,7 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_refresh_only_after_two_clean_laps(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
         plan.applied_change()
         self.assertTrue(plan.leave_garage())
@@ -54,7 +54,7 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_no_change_allows_reuse_without_reset(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
         self.assertFalse(plan.leave_garage())
         self.assertFalse(plan.pending_new_laps)
@@ -66,7 +66,7 @@ class PinnedPlanTests(unittest.TestCase):
             "pct": 62.0, "votes": 3, "laps": 4,
         }
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         options = FINDING + [second]
         plan.capture(options, BASE_SETUP)
         self.assertEqual(plan.findings(options)[0]["setting"], "Rear anti-roll bar")
@@ -82,7 +82,7 @@ class PinnedPlanTests(unittest.TestCase):
             "pct": 62.0, "votes": 3, "laps": 4,
         }
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         choices = FINDING + [second]
         plan.enter_garage(choices, BASE_SETUP)
         plan.applied_change()
@@ -96,7 +96,7 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_no_new_evidence_does_not_repeat_adjustment(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
         plan.applied_change()
         plan.leave_garage()
@@ -106,7 +106,7 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_cannot_skip_during_evaluation(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
         self.assertFalse(plan.skip_current(FINDING, BASE_SETUP))
         plan.applied_change()
@@ -115,9 +115,9 @@ class PinnedPlanTests(unittest.TestCase):
 
     def test_switch_car_does_not_reuse_previous_setup(self):
         plan = SetupPlan()
-        plan.reset_identity(("VF", "Bathurst", 0))
+        plan.reset_identity(("Holden VF Commodore - 2014", "Bathurst", 0))
         plan.enter_garage(FINDING, BASE_SETUP)
-        plan.reset_identity(("FG", "Bathurst", 0))
+        plan.reset_identity(("Ford FG Falcon - 2014", "Bathurst", 0))
         self.assertEqual(plan.findings([]), [])
         self.assertEqual(plan.pinned_targets, {})
 
