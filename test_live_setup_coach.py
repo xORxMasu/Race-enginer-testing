@@ -42,6 +42,24 @@ class LiveCoachTests(unittest.TestCase):
         )
         self.assertIn("Unsupported car", msg)
 
+    def test_live_braking_phase_is_observable(self):
+        msg = live_coaching_status(
+            "v8supercars holden2014",
+            {"IsOnTrack": True, "OnPitRoad": False, "LatAccel": 4.0,
+             "Speed": 35.0, "Brake": .45, "Throttle": .0},
+            CornerAnalyzer(), SetupPlan()
+        )
+        self.assertIn("Braking / corner entry observed", msg)
+
+    def test_live_throttle_exit_phase(self):
+        msg = live_coaching_status(
+            "v8supercars holden2014",
+            {"IsOnTrack": True, "OnPitRoad": False, "LatAccel": -4.0,
+             "Speed": 35.0, "Brake": .0, "Throttle": .70},
+            CornerAnalyzer(), SetupPlan()
+        )
+        self.assertIn("On-throttle corner exit observed", msg)
+
     def test_missing_telemetry_is_safe(self):
         msg = live_coaching_status(
             "v8supercars ford2014", {}, CornerAnalyzer(), SetupPlan()
