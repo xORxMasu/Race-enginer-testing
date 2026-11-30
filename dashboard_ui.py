@@ -7,15 +7,20 @@ import re
 import tkinter as tk
 from units import garage_value
 
-BG = "#0d0b12"
-SURFACE = "#16121e"
-SURFACE_2 = "#211b2b"
-PURPLE = "#7425c6"
-PURPLE_LIGHT = "#a65aff"
-BORDER = "#7636b4"
-TEXT = "#f5edf9"
-MUTED = "#ada2ba"
-GREEN = "#7bf59f"
+# Modern midnight graphite palette. Purple is reserved for interactive accents.
+BG = "#090d17"
+SURFACE = "#121a2a"
+SURFACE_2 = "#1b2538"
+PURPLE = "#7438e7"
+PURPLE_LIGHT = "#b79aff"
+BORDER = "#303b51"
+TEXT = "#eef3ff"
+MUTED = "#95a5bb"
+GREEN = "#35dc93"
+RED = "#ff6d78"
+SIDEBAR = "#0c1220"
+ACCENT_BG = "#262044"
+FONT = "Segoe UI"
 
 PLACEHOLDERS = {
     "FRONT": ["Front Anti-Roll Bar", "Toe In", "Cross Weight", "Steering Ratio"],
@@ -99,6 +104,30 @@ def mklabel(parent, text, size=10, fg=TEXT, bg=None, bold=False, **kwargs):
     )
 
 
+def panel(parent, title=None, subtitle=None, *, bg=SURFACE, accent=False):
+    """Reusable spacious dark card, used consistently on all screens."""
+    outer = tk.Frame(parent, bg=bg, highlightthickness=1,
+                     highlightbackground=PURPLE if accent else BORDER)
+    if title:
+        h = tk.Frame(outer, bg=bg)
+        h.pack(fill="x", padx=18, pady=(15, 9))
+        mklabel(h, title, 13, TEXT, bg=bg, bold=True).pack(anchor="w")
+        if subtitle:
+            mklabel(h, subtitle, 9, MUTED, bg=bg).pack(anchor="w", pady=(4, 0))
+        tk.Frame(outer, height=1, bg=BORDER).pack(fill="x", padx=16)
+    return outer
+
+
+def action_button(parent, text, command=None, *, primary=False, compact=False):
+    return tk.Button(
+        parent, text=text, command=command, bg=PURPLE if primary else SURFACE_2,
+        fg=TEXT, activebackground="#8856ef" if primary else "#303b53",
+        activeforeground=TEXT, bd=0, relief="flat", cursor="hand2",
+        font=(FONT, 10, "bold"), padx=21 if not compact else 12,
+        pady=11 if not compact else 7, highlightthickness=0,
+    )
+
+
 class Dashboard:
     def __init__(self, root, version):
         self.root = root
@@ -115,85 +144,122 @@ class Dashboard:
 
     def _build(self, root, version):
         root.configure(bg=BG)
-        root.geometry("1550x920")
-        root.minsize(1110, 715)
+        root.geometry("1540x900")
+        root.minsize(1160, 720)
+        root.option_add("*Font", "Segoe UI 10")
         body = tk.Frame(root, bg=BG)
         body.pack(fill="both", expand=True)
 
-        self.sidebar = tk.Frame(body, bg="#0c0912", width=218)
+        self.sidebar = tk.Frame(body, bg=SIDEBAR, width=244)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
-        mklabel(self.sidebar, "RACE ENGINEER", 17, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=17, pady=(27, 3))
-        mklabel(self.sidebar, "RACING TELEMETRY", 8, MUTED).pack(
-            fill="x", padx=20, pady=(0, 28))
+        brand = tk.Frame(self.sidebar, bg=SIDEBAR)
+        brand.pack(fill="x", padx=19, pady=(26, 16))
+        mklabel(brand, "◢", 30, PURPLE_LIGHT, bg=SIDEBAR,
+                bold=True).pack(side="left", padx=(0, 10))
+        name = tk.Frame(brand, bg=SIDEBAR)
+        name.pack(side="left", fill="x")
+        mklabel(name, "Race Engineer", 17, TEXT, bg=SIDEBAR,
+                bold=True).pack(anchor="w")
+        mklabel(name, version + "  •  BETA", 9, MUTED,
+                bg=SIDEBAR).pack(anchor="w", pady=(3, 0))
+        tk.Frame(self.sidebar, bg=BORDER, height=1).pack(
+            fill="x", padx=18, pady=(4, 18))
+        mklabel(self.sidebar, "WORKSPACE", 9, MUTED, bg=SIDEBAR,
+                bold=True).pack(anchor="w", padx=23, pady=(0, 10))
+        navigation = (
+            ("▦", "Dashboard", True),
+            ("◷", "Lap Analysis", True),
+            ("◎", "Driver Analysis", True),
+            ("◇", "Track Guide", True),
+            ("⚒", "Setup Engineer", True),
+            ("〽", "Car Dynamics", True),
+            ("⚙", "Settings", True),
+        )
+        for symbol, page, enabled in navigation:
+            row = tk.Frame(self.sidebar, bg=SIDEBAR, cursor="hand2")
+            row.pack(fill="x", padx=10, pady=3)
+            marker = tk.Frame(row, bg=SIDEBAR, width=4)
+            marker.pack(side="left", fill="y")
+            glyph = mklabel(row, symbol, 16, MUTED, bg=SIDEBAR, width=3)
+            glyph.pack(side="left", padx=(11, 0), pady=10)
+            item = mklabel(row, page, 11, MUTED, bg=SIDEBAR,
+                           bold=False, anchor="w")
+            item.pack(side="left", fill="x", expand=True, padx=(2, 8))
+            self.side_buttons[page] = (row, marker, glyph, item)
+            if enabled:
+                for child in (row, marker, glyph, item):
+                    child.bind("<Button-1>", lambda _e, p=page: self.show_page(p))
+        tk.Frame(self.sidebar, bg=BORDER, height=1).pack(
+            side="bottom", fill="x", padx=15, pady=(0, 12))
+        self.sidebar_connection = panel(self.sidebar)
+        self.sidebar_connection.pack(side="bottom", fill="x",
+                                     padx=13, pady=(0, 14))
+        mklabel(self.sidebar_connection, "●  LIVE CONNECTION",
+                10, GREEN, bg=SURFACE, bold=True).pack(
+            anchor="w", padx=14, pady=(14, 6))
+        self.sidebar_session = mklabel(
+            self.sidebar_connection, "Waiting for iRacing\nTelemetry is local",
+            9, MUTED, bg=SURFACE, justify="left", wraplength=178)
+        self.sidebar_session.pack(anchor="w", padx=14, pady=(0, 14))
 
         self.content = tk.Frame(body, bg=BG)
         self.content.pack(side="left", fill="both", expand=True)
 
-        for text, page, enabled in (
-            ("⌂  Dashboard", "Dashboard", True),
-            ("◴  Lap Analysis", "Lap Analysis", True),
-            ("▥  Driver Analysis", "Driver Analysis", True),
-            ("⚒  Setup Engineer", "Setup Engineer", True),
-            ("▱  Track Guide", "Track Guide", True),
-            ("♙  Team", "Team", False),
-            ("⚙  Settings", "Settings", True),
-        ):
-            fg = TEXT if enabled else "#635b6d"
-            item = tk.Label(
-                self.sidebar, text=text, anchor="w", bg="#0c0912", fg=fg,
-                font=("Segoe UI", 12, "bold" if page == "Setup Engineer" else "normal"),
-                padx=19, pady=12, cursor="hand2" if enabled else "arrow",
-            )
-            item.pack(fill="x", padx=7, pady=3)
-            self.side_buttons[page] = item
-            if enabled:
-                item.bind("<Button-1>", lambda _event, p=page: self.show_page(p))
-        mklabel(self.sidebar, "SETUP ENGINEER  •  BETA", 9, MUTED).pack(
-            side="bottom", fill="x", padx=16, pady=26)
+        # Global session bar is persistent and shared by all pages.
+        topbar = tk.Frame(self.content, bg=BG)
+        topbar.pack(fill="x", padx=24, pady=(17, 13))
+        titles = tk.Frame(topbar, bg=BG)
+        titles.pack(side="left")
+        self.page_title = mklabel(titles, "Setup Engineer", 20, TEXT,
+                                  bold=True)
+        self.page_title.pack(anchor="w")
+        self.page_subtitle = mklabel(
+            titles, "Analyze  •  Adjust  •  Validate", 10, MUTED)
+        self.page_subtitle.pack(anchor="w", pady=(3, 0))
+        self.status = mklabel(topbar, "●  Waiting for iRacing",
+                              11, MUTED, anchor="e")
+        self.status.pack(side="right", padx=8)
+        tk.Frame(self.content, bg=BORDER, height=1).pack(fill="x")
 
-        topbar = tk.Frame(self.content, bg=BG, height=48)
-        topbar.pack(fill="x", padx=20, pady=(10, 8))
-        mklabel(topbar, "Race Engineer", 20, TEXT, bold=True).pack(side="left")
-        mklabel(topbar, "  " + version, 11, MUTED).pack(side="left", pady=(8, 0))
-        self.status = mklabel(topbar, "● Waiting for iRacing", 10, MUTED, anchor="e")
-        self.status.pack(side="right")
-
-        session = tk.Frame(self.content, bg="#171020", highlightbackground=BORDER,
-                           highlightthickness=1)
-        session.pack(fill="x", padx=20, pady=(0, 12))
-        session_row = tk.Frame(session, bg="#171020")
-        session_row.pack(fill="x", padx=14, pady=12)
-        self.car = self._metric(session_row, "CAR", "Waiting for iRacing", 21)
-        self.track = self._metric(session_row, "TRACK", "—", 19)
-        self.metrics = self._metric(session_row, "LIVE", "—", 17)
-        self.controls = self._metric(session_row, "PEDALS", "—", 13)
+        session = tk.Frame(self.content, bg=BG)
+        session.pack(fill="x", padx=24, pady=(14, 13))
+        session_row = tk.Frame(session, bg=BG)
+        session_row.pack(fill="x")
+        self.car = self._metric(session_row, "CAR", "Waiting for iRacing", 15)
+        self.track = self._metric(session_row, "TRACK", "—", 15)
+        self.metrics = self._metric(session_row, "LIVE TELEMETRY", "—", 12)
+        self.controls = self._metric(session_row, "PEDALS / FUEL", "—", 11)
 
         self.frames = {}
-        for page in ("Dashboard", "Lap Analysis", "Driver Analysis", "Track Guide", "Setup Engineer", "Settings"):
-            page_frame = tk.Frame(self.content, bg=BG)
-            self.frames[page] = page_frame
+        for page in ("Dashboard", "Lap Analysis", "Driver Analysis",
+                     "Track Guide", "Setup Engineer", "Car Dynamics", "Settings"):
+            self.frames[page] = tk.Frame(self.content, bg=BG)
 
         self._build_setup(self.frames["Setup Engineer"])
         self._build_analysis(self.frames["Lap Analysis"])
         self._build_driver_analysis(self.frames["Driver Analysis"])
         self._build_track_guide(self.frames["Track Guide"])
         self._build_home(self.frames["Dashboard"])
+        self._build_car_dynamics(self.frames["Car Dynamics"])
         self._build_settings(self.frames["Settings"])
 
-        self.info = mklabel(self.content, "Local telemetry only • No team sync", 9, MUTED)
-        self.info.pack(side="bottom", fill="x", padx=22, pady=(0, 6))
+        self.info = mklabel(self.content,
+                            "iRacing SDK data  •  Local recording  •  No setup auto-writes",
+                            9, MUTED)
+        self.info.pack(side="bottom", fill="x", padx=27, pady=(1, 10))
         self.bar = tk.Frame(self.content, bg=BG)
-        self.bar.pack(side="bottom", fill="x", padx=22, pady=(5, 9))
+        self.bar.pack(side="bottom", fill="x", padx=26, pady=(3, 7))
         self.show_page("Setup Engineer")
 
     def _metric(self, parent, heading, value, size):
-        card = tk.Frame(parent, bg="#171020")
-        card.pack(side="left", fill="x", expand=True, padx=(2, 8))
-        mklabel(card, heading, 9, MUTED).pack(anchor="w")
-        value_label = mklabel(card, value, size, TEXT, bold=True, anchor="w")
-        value_label.pack(fill="x", pady=(3, 0))
+        card = panel(parent)
+        card.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        mklabel(card, heading, 9, MUTED, bg=SURFACE, bold=True).pack(
+            anchor="w", padx=15, pady=(12, 2))
+        value_label = mklabel(card, value, size, TEXT, bg=SURFACE,
+                              bold=True, anchor="w")
+        value_label.pack(fill="x", padx=15, pady=(0, 13))
         return value_label
 
     def _build_analysis(self, parent):
