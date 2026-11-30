@@ -861,12 +861,12 @@ class Dashboard:
                      + "     TEST: " + str(row["suggested"]))
             self.expected_value.configure(
                 text=str(row["reason"])
-                     + "\\n\\nConfirm the exact location, legal range and step in "
+                     + "\n\nConfirm the exact location, legal range and step in "
                        "the iRacing garage. Try one change and compare clean laps.")
         else:
             self.changes_value.configure(
                 text=str(finding.get("setting", "Suggested investigation"))
-                     + "\\nNo matching adjustable iRacing CarSetup field is available.")
+                     + "\nNo matching adjustable iRacing CarSetup field is available.")
             self.expected_value.configure(
                 text="No numeric target. Verify the adjustment exists on this car. "
                      "Review the telemetry evidence before making a change.")
