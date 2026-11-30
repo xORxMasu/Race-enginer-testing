@@ -560,6 +560,18 @@ def refresh_smart_advisor():
         "No automatic garage writes or guaranteed time gains.",
     ])
     show_text(advisor_text, "\n".join(lines))
+    # These are the ACTUAL visible widgets on the current dashboard.
+    # advisor_text above is a legacy compatibility sink and is hidden.
+    live_status = live_coaching_status(
+        latest.get("car_path") or name if latest else None,
+        latest.get("telemetry") if latest else {},
+        corner_analyzer, setup_plan,
+    )
+    ui.plan_status.configure(text=live_status + "\n" + setup_plan.note)
+    if not selected:
+        ui.goal_value.configure(
+            text=live_status
+        )
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
