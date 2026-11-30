@@ -28,6 +28,9 @@ def rank_investigations(findings, *, car, limit=MAX_TOPICS):
     """
     if not car_id(car):
         return []
+    max_count = max(0, min(MAX_TOPICS, int(limit)))
+    if max_count == 0:
+        return []
     eligible = []
     seen = set()
     for finding in list(findings or []):
@@ -47,7 +50,7 @@ def rank_investigations(findings, *, car, limit=MAX_TOPICS):
         candidate = deepcopy(finding)
         candidate["assessment"] = "repeatable observation — cause unconfirmed"
         eligible.append(candidate)
-        if len(eligible) >= max(0, min(MAX_TOPICS, int(limit))):
+        if len(eligible) >= max_count:
             break
     return eligible
 
