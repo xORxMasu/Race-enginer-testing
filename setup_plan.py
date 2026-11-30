@@ -10,7 +10,7 @@ from setup_assessment import rank_investigations
 
 
 class SetupPlan:
-    """Keep one experiment pinned and advance after fresh clean-lap evidence.
+    """Keep multiple diagnostic candidates visible, testing one change at a time.
 
     Recommendations are not independent setup changes to apply together.
     Tested/skipped settings are tracked per car, track and session so a
@@ -67,11 +67,11 @@ class SetupPlan:
             self.pending_new_laps = False
             self.clean_laps_since_change = 0
             self.reviewed_settings = set()
-            self.review_history = []
+            # Keep the history across track/session changes in this process.
             self.note = "Drive clean laps to receive a setup plan."
 
     def capture(self, findings, setup):
-        """Pin only ONE prioritized experiment until the user tests/skips it."""
+        """Freeze supported observations until the garage review is complete."""
         if self.garage_active or self.pending_new_laps:
             return
         choices = self.available(findings)
@@ -93,8 +93,8 @@ class SetupPlan:
                 candidates.append(item)
         if not candidates:
             self.note = (
-                "No verified editable options. Current telemetry does not match "
-                "any known V8 garage investigation field."
+                "No recognized V8 garage investigation field matches the current "
+                "observations. No adjustment proposed."
             )
             self.pinned_findings = []
             self.pinned_targets = {}
