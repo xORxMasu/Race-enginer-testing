@@ -89,3 +89,29 @@ def simulate(scenario, setup, *, car="v8supercars holden2014", open_setup=True):
 def run_suite(setup, *, car="v8supercars holden2014"):
     """Summarize expected behavior of synthetic coaching cases."""
     return tuple(simulate(s, setup, car=car) for s in SCENARIOS)
+
+
+def main(argv=None):
+    """Run dry-run scenarios against an exported setup without changing it."""
+    import argparse
+    import json
+    from pathlib import Path
+    from iracing_setup_export import parse_export
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("garage_export", help="iRacing Garage Export .htm path")
+    args = parser.parse_args(argv)
+    exported = parse_export(Path(args.garage_export).read_bytes())
+    output = {
+        "car": exported["car"], "track": exported["track"],
+        "setup_name": exported["setup_name"],
+        "type": "synthetic_logic_test_not_vehicle_physics",
+        "legal_values_verified": False,
+        "scenarios": run_suite(exported["setup"], car=exported["car"]),
+    }
+    print(json.dumps(output, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
