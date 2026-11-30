@@ -1,8 +1,8 @@
 """Structured iRacing garage sheet from SDK CarSetup session YAML.
 
 Never create a fake current number. Preserve the units and value text exposed
-by iRacing. Numeric proposals are conservative experiments, not guaranteed
-legal steps; all other proposed controls use readable directional guidance.
+by iRacing. All numeric changes are blocked until a current-session, car-specific legal
+options profile has been independently verified.
 """
 import re
 from v8_garage_profiles import car_id, field_evidence
@@ -75,8 +75,8 @@ MEASUREMENTS = (
     "crossweight", "deflection", "load", "velocity",
 )
 INVESTIGATIONS = {
-    "front anti-roll bar": ("front", ("spring", "arb", "camber", "toe", "bump", "rebound")),
-    "rear anti-roll bar": ("rear", ("spring", "arb", "rebound", "bump", "toe", "camber")),
+    "front anti-roll bar": ("front", ("arb",)),
+    "rear anti-roll bar": ("rear", ("arb",)),
     "brake bias": ("any", ("brakebias", "brakebalance", "brakepressurebias")),
     "front grip": ("front", ("spring", "camber", "toe", "arb", "bump", "rebound")),
     "rear traction": ("rear", ("spring", "rebound", "bump", "arb", "toe")),
@@ -105,6 +105,9 @@ def _candidate(row, finding):
         x in full for x in ("leftrear", "rightrear", "lr", "rr")
     ):
         return None
+    evidence = field_evidence(row.get("_car"), row["path"]) if row.get("_car") else None
+    if evidence and not evidence["family"]:
+        return None
     for rank, key in enumerate(keys):
         if key in leaf:
             return rank
@@ -124,6 +127,9 @@ def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
         # Unsupported cars show garage readings, but receive no setup advice.
         return groups
     all_rows = [r for items in groups.values() for r in items]
+    if car is not None:
+        for row in all_rows:
+            row["_car"] = car
     for finding in list(findings or [])[:8]:
         candidates = [
             (rank, idx, row)
@@ -145,6 +151,8 @@ def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
             "change is authorized by this analysis."
         )
         row["provisional"] = True
+    for row in all_rows:
+        row.pop("_car", None)
     return groups
 
 
