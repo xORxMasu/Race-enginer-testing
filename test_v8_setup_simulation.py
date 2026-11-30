@@ -80,6 +80,15 @@ class SimulatedSetupTests(unittest.TestCase):
         self.assertEqual(
             validated_options(CAR, SETUP, options, open_setup=True), ())
 
+    def test_real_iformat_export_can_drive_same_simulation(self):
+        from test_iracing_setup_export import SYNTHETIC
+        from iracing_setup_export import parse_export
+        parsed = parse_export(SYNTHETIC)
+        result = run_suite(parsed["setup"], car=parsed["car"])
+        self.assertEqual(result[0]["topics"], ("front grip",))
+        self.assertEqual(result[0]["numeric_targets"], ())
+        self.assertFalse(parsed["legal_values_verified"])
+
     def test_invalid_votes_and_insufficient_laps_suppress_advice(self):
         report = simulate(Scenario(
             "Weak", (observed("Front grip", laps=2, votes=2),),
