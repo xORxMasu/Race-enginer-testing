@@ -745,43 +745,69 @@ class Dashboard:
         for child in self.grid_host.winfo_children():
             child.destroy()
         sections = garage_sections(groups)
+        top = panel(self.grid_host, "IRACING GARAGE SETUP",
+                    "Field names and nesting come from the connected car's CarSetup data")
+        top.pack(fill="x", padx=5, pady=(3, 13))
+        mklabel(
+            top,
+            "Purple highlighted fields are proposed experiments. "
+            "Confirm the actual iRacing screen and legal increment before changing.",
+            10, MUTED, bg=SURFACE, wraplength=950, justify="left"
+        ).pack(fill="x", padx=18, pady=(12, 15))
         if not sections:
-            mklabel(self.grid_host,
-                    "No garage settings available. Connect to iRacing and open "
-                    "the current car's garage; missing fields will not be invented.",
-                    12, MUTED, wraplength=850, justify="left").pack(
-                fill="x", padx=15, pady=18)
+            empty = panel(
+                self.grid_host, "WAITING FOR GARAGE DATA",
+                "The current car has not provided readable setup fields yet.")
+            empty.pack(fill="x", padx=5)
+            mklabel(
+                empty,
+                "Open an iRacing session and inspect the car's garage. "
+                "Race Engineer will not invent missing setup values.",
+                12, MUTED, bg=SURFACE, wraplength=850,
+                justify="left"
+            ).pack(fill="x", padx=19, pady=(16, 20))
             return
-        mklabel(self.grid_host,
-                "SECTIONS AND FIELD NAMES FROM IRACING CARSETUP DATA. "
-                "THE ACTUAL GARAGE SCREEN/TAB LOCATION IS NOT GUARANTEED.",
-                10, MUTED, wraplength=920, justify="left").pack(
-            fill="x", padx=10, pady=(8, 13))
         for section, rows in sections.items():
-            card = tk.Frame(self.grid_host, bg=SURFACE,
-                            highlightthickness=1, highlightbackground="#392749")
-            card.pack(fill="x", padx=8, pady=(0, 12))
-            mklabel(card, section.upper(), 13, PURPLE_LIGHT,
-                    bg=SURFACE, bold=True).pack(fill="x", padx=15, pady=(12, 8))
-            for row in rows:
-                path = row.get("path") or ()
-                location = "  →  ".join(str(x) for x in path[1:])
+            count = sum(bool(row.get("reason")) for row in rows)
+            card = panel(
+                self.grid_host, section.upper(),
+                f"{len(rows)} reported fields"
+                + (f"  ·  {count} highlighted test" if count else ""))
+            card.pack(fill="x", padx=5, pady=(0, 13))
+            header = tk.Frame(card, bg=SURFACE_2)
+            header.pack(fill="x", padx=14, pady=(12, 4))
+            for title, width in (("LOCATION IN CARSETUP", 50),
+                                 ("CURRENT", 21),
+                                 ("PROPOSED TEST", 22)):
+                mklabel(header, title, 9, MUTED, bg=SURFACE_2, bold=True,
+                        width=width, anchor="w").pack(
+                    side="left", padx=6, pady=9)
+            for index, row in enumerate(rows):
                 is_target = bool(row.get("reason"))
-                bg = "#362348" if is_target else SURFACE
+                bg = ACCENT_BG if is_target else (
+                    SURFACE if index % 2 == 0 else "#161f30")
                 line = tk.Frame(card, bg=bg)
-                line.pack(fill="x", padx=8, pady=2)
-                mklabel(line, location or row["label"], 10, TEXT,
-                        bg=bg, width=53, anchor="w").pack(
-                    side="left", padx=8, pady=6)
-                mklabel(line, "Current: " + garage_value(row["current"], self.units.get()),
-                        10, TEXT, bg=bg, width=23, anchor="w").pack(side="left")
+                line.pack(fill="x", padx=14)
+                path = row.get("path") or ()
+                location = "  ›  ".join(str(x) for x in path[1:])
+                mklabel(line, location or str(row.get("label", "")),
+                        10, TEXT, bg=bg, width=50, anchor="w").pack(
+                    side="left", padx=6, pady=10)
+                mklabel(line, garage_value(row["current"], self.units.get()),
+                        10, TEXT, bg=bg, width=20, anchor="w").pack(
+                    side="left", padx=6)
+                mklabel(
+                    line,
+                    garage_value(row["suggested"], self.units.get())
+                    if is_target else "—",
+                    10, GREEN if is_target else MUTED, bg=bg,
+                    width=22, anchor="w", bold=is_target
+                ).pack(side="left", padx=6)
                 if is_target:
-                    mklabel(line, "TEST: " + garage_value(row["suggested"], self.units.get()),
-                            10, GREEN, bg=bg, bold=True).pack(side="left")
-                    mklabel(card, "WHY: " + str(row["reason"]),
-                            9, PURPLE_LIGHT, bg=SURFACE,
-                            wraplength=920, justify="left").pack(
-                        fill="x", padx=16, pady=(0, 6))
+                    mklabel(card, "↳  " + str(row["reason"]), 10,
+                            PURPLE_LIGHT, bg=SURFACE,
+                            wraplength=930, justify="left").pack(
+                        fill="x", padx=23, pady=(5, 10))
         self.sheet_canvas.yview_moveto(0)
 
     def render_results(self, content):
@@ -830,8 +856,8 @@ class Dashboard:
             row = proposed[0]
             place = " → ".join(str(x) for x in row.get("path", ()))
             self.changes_value.configure(
-                text="FIND IN IRACING CARSETUP:\\n" + place
-                     + "\\n\\nCURRENT: " + str(row["current"])
+                text="FIND IN IRACING CARSETUP:\n" + place
+                     + "\n\nCURRENT: " + str(row["current"])
                      + "     TEST: " + str(row["suggested"]))
             self.expected_value.configure(
                 text=str(row["reason"])
