@@ -25,7 +25,7 @@ DOCUMENTED = {
     "spring perch": ("springperchoffset", "perchoffset"),
     "damper length": ("damperlength", "shocklength"),
     "bump stop": ("bumpstopgap", "bumprubbergap"),
-    "damping": ("bumpstiffness", "reboundstiffness", "bumpdamping", "rebounddamping"),
+    "damping": ("bumpstiffness", "reboundstiffness", "bumpdamping", "rebounddamping",\n                "lscompdamping", "hscompdamping", "lsrbddamping", "hsrbddamping"),
     "drop gears": ("dropgear", "gearpair"),
 }
 # Additional *possible* controls. They remain unverified, even on the
@@ -44,7 +44,7 @@ POSSIBLE = {
 # intentionally does not ban all generic 'pressure' or 'spring' values.
 OBSERVATIONS = (
     "last", "temp", "wear", "hotpressure", "rideheight", "crossweight",
-    "cornerweight", "deflection", "velocity", "load", "travel",
+    "cornerweight", "deflection", "velocity", "load", "travel", "bumprubbergap",
     "rideheight", "bumpstopengagement",
 )
 
@@ -54,9 +54,9 @@ def _compact(value):
 def car_id(name):
     text = _compact(name)
     # Avoid classifying any similarly named modern vehicle as a legacy car.
-    if "vf" in text and ("holden" in text or "commodore" in text):
+    if ("vf" in text and ("holden" in text or "commodore" in text)) or text == "v8supercarsholden2014":
         return "holden_vf_2014"
-    if "fg" in text and ("ford" in text or "falcon" in text):
+    if ("fg" in text and ("ford" in text or "falcon" in text)) or text == "v8supercarsford2014":
         return "ford_fg_2014"
     return None
 
