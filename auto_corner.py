@@ -104,20 +104,18 @@ class CornerAnalyzer:
                 continue
             for field, label, area, setting, action in (
                 ("exit_corrections", "Repeated steering corrections on throttle",
-                 "Rear", "Rear anti-roll bar",
-                 "Review rear traction and throttle technique first. If repeated "
-                 "with matched conditions, test one softer rear anti-roll-bar "
-                 "setting only if available."),
+                 "Rear", "Rear traction",
+                 "Investigate rear traction and throttle technique. Review tires, "
+                 "springs, dampers and roll balance, subject to actual garage availability."),
                 ("entry_corrections", "Repeated steering corrections during braking",
-                 "Drivetrain", "Brake bias",
-                 "Review trail braking and downshifts first. If rear instability "
-                 "is confirmed by the driver, consider a small forward brake-bias "
-                 "test if the garage offers it."),
+                 "Drivetrain", "Braking stability",
+                 "Review trail braking and downshifts. Confirm actual braking instability "
+                 "with driver feedback before investigating available brake controls."),
                 ("mid_corrections", "Repeated steering adjustments at steady mid-corner",
-                 "Front", "Front anti-roll bar",
-                 "Check steering inputs and entry speed first. Repeated mid-corner "
-                 "corrections may warrant a one-setting front bar experiment "
-                 "if this is a supported adjustment; they do not prove understeer."),
+                 "Front", "Front grip",
+                 "Check steering inputs and entry speed first. Examine tire grip and "
+                 "front suspension evidence before considering any garage change; "
+                 "steering corrections alone do not prove understeer."),
             ):
                 votes = sum(1 for c in group if c[field] >= 2)
                 if votes >= 2 and votes >= (len(group) + 1) // 2:
