@@ -5,6 +5,7 @@ by iRacing. Numeric proposals are conservative experiments, not guaranteed
 legal steps; all other proposed controls use readable directional guidance.
 """
 import re
+from v8_garage_profiles import car_id, field_evidence
 
 TABS = ("TIRES / AERO", "CHASSIS", "DAMPERS", "DRIVETRAIN", "OTHER")
 SKIP_LEAVES = {"SetupName", "Notes", "Comment", "FileName", "UpdateCount", "Version"}
@@ -110,7 +111,7 @@ def _candidate(row, finding):
     return None
 
 
-def suggested_rows(setup, findings, mode="Fine Tuning"):
+def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
     """Select diagnostic investigations without inventing legal values.
 
     The iRacing CarSetup SDK exposes current readings but does not validate
@@ -119,6 +120,9 @@ def suggested_rows(setup, findings, mode="Fine Tuning"):
     target must never be generated. This protects both 2014 V8 Supercars.
     """
     groups = rows_from_setup(setup)
+    if car is not None and not car_id(car):
+        # Unsupported cars show garage readings, but receive no setup advice.
+        return groups
     all_rows = [r for items in groups.values() for r in items]
     for finding in list(findings or [])[:8]:
         candidates = [
@@ -127,6 +131,8 @@ def suggested_rows(setup, findings, mode="Fine Tuning"):
             if not row["reason"]
             for rank in [_candidate(row, finding)]
             if rank is not None
+            and (car is None or field_evidence(car, row["path"])["status"]
+                 not in ("unsupported", "measurement_or_unknown"))
         ]
         if not candidates:
             continue
