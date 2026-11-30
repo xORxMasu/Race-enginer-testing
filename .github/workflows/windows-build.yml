@@ -22,9 +22,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Verify Python syntax
-        run: python -m py_compile main.py car_dynamics.py track_guide.py driver_analysis.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py release_packaging.py
+        run: python -m py_compile main.py setup_results.py car_dynamics.py track_guide.py driver_analysis.py lap_analysis.py lap_time.py position_comparison.py setup_engine.py auto_corner.py garage_sheet.py dashboard_ui.py units.py setup_tracking.py setup_plan.py app_updater.py release_packaging.py
       - name: Unit tests and package tests
-        run: python -m unittest -v test_car_dynamics.py test_track_guide.py test_driver_analysis.py test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py test_release_packaging.py
+        run: python -m unittest -v test_setup_results.py test_car_dynamics.py test_track_guide.py test_driver_analysis.py test_lap_analysis.py test_position_comparison.py test_setup_engine.py test_auto_corner.py test_garage_sheet.py test_dashboard_ui.py test_units.py test_setup_tracking.py test_setup_plan.py test_app_updater.py test_release_packaging.py
       - name: Test real Windows patch and rollback preparation
         run: python test_windows_update_install.py
       - name: Smoke test actual dashboard UI
@@ -45,7 +45,79 @@ jobs:
           # create patches against the most recent installed-app release.
           $tags = gh release list --repo "${{ github.repository }}" --limit 20 --json tagName | ConvertFrom-Json
           $previous = $tags | Where-Object {
-            $_.tagName -match '^v0\.8\.[0-9]+-beta$' -and $_.tagName -ne "v$version"
+            $_.tagName -match '^v0\.(8|9)\.[0-9]+-beta -and $_.tagName -ne "v$version"
+          } | Select-Object -First 1
+          if ($previous) {
+            $previousTag = $previous.tagName
+            $path = Join-Path $env:RUNNER_TEMP "previous-manifest.json"
+            gh release download $previousTag --repo "${{ github.repository }}" --pattern "RaceEngineer-manifest.json" --output $path
+            if ($LASTEXITCODE -ne 0) { throw "Could not read previous installed release manifest" }
+            $old = Get-Content $path -Raw | ConvertFrom-Json
+            if ($old.version -ne $previousTag.TrimStart('v')) {
+              throw "Previous release manifest is invalid"
+            }
+            "PREVIOUS_VERSION=$($old.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "PREVIOUS_MANIFEST=$path" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+      - name: Create verified full and delta packages
+        shell: pwsh
+        run: |
+          if ($env:PREVIOUS_MANIFEST) {
+            python release_packaging.py --root dist/RaceEngineer --output release --version "$env:VERSION" --previous "$env:PREVIOUS_MANIFEST" --previous-version "$env:PREVIOUS_VERSION"
+          } else {
+            python release_packaging.py --root dist/RaceEngineer --output release --version "$env:VERSION"
+          }
+          Copy-Item release/RaceEngineer-manifest.json dist/RaceEngineer/RaceEngineer-manifest.json
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$env:VERSION" installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed" }
+          if (-not (Test-Path "release/RaceEngineer-Setup.exe")) { throw "Missing installer" }
+      - name: Smoke test installed Windows executable
+        shell: pwsh
+        run: |
+          $installer = Start-Process -FilePath (Resolve-Path "release/RaceEngineer-Setup.exe") -ArgumentList "/S" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer failed with code $($installer.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer.exe"
+          $manifest = Join-Path $env:LOCALAPPDATA "Programs/RaceEngineer/RaceEngineer-manifest.json"
+          if (-not (Test-Path $installed)) { throw "Installed RaceEngineer.exe not found" }
+          if (-not (Test-Path $manifest)) { throw "Installed update manifest not found" }
+          $installedData = Get-Content $manifest -Raw | ConvertFrom-Json
+          if ($installedData.version -ne $env:VERSION) { throw "Wrong installed version" }
+          $env:RACE_ENGINEER_UI_SMOKE = "1"
+          $appProcess = Start-Process -FilePath $installed -Wait -PassThru
+          if ($appProcess.ExitCode -ne 0) { throw "Installed app failed to launch cleanly" }
+      - name: Upload installer build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaceEngineer-Windows-Installer
+          path: |
+            release/RaceEngineer-Setup.exe
+            release/RaceEngineer-manifest.json
+            release/RaceEngineer-patch.zip
+            release/RaceEngineer-full.zip
+      - name: Publish downloadable beta and update assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          $assets = @(
+            "release/RaceEngineer-Setup.exe",
+            "release/RaceEngineer-manifest.json",
+            "release/RaceEngineer-patch.zip",
+            "release/RaceEngineer-full.zip"
+          )
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag @assets --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Race Engineer $tag (Windows Installer)" --prerelease --generate-notes
+          } else {
+            gh release upload $tag @assets --clobber --repo "${{ github.repository }}"
+          }
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publishing failed" }
+ -and $_.tagName -ne "v$version"
           } | Select-Object -First 1
           if ($previous) {
             $previousTag = $previous.tagName
