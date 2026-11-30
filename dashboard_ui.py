@@ -81,6 +81,17 @@ def group_garage_rows(groups):
     return data
 
 
+def garage_sections(groups):
+    """Preserve exact CarSetup source hierarchy and order; no guessed car-wide tabs."""
+    sections = {}
+    for rows in groups.values():
+        for item in rows:
+            path = item.get("path") or ()
+            if path:
+                sections.setdefault(str(path[0]), []).append(item)
+    return sections
+
+
 def mklabel(parent, text, size=10, fg=TEXT, bg=None, bold=False, **kwargs):
     return tk.Label(
         parent, text=text, fg=fg, bg=bg or parent.cget("bg"),
@@ -91,7 +102,7 @@ def mklabel(parent, text, size=10, fg=TEXT, bg=None, bold=False, **kwargs):
 class Dashboard:
     def __init__(self, root, version):
         self.root = root
-        self.mode = "Setup Sheet"
+        self.mode = "Garage Setup"
         self.units = tk.StringVar(master=root, value="Metric")
         self.on_units_change = None
         self.on_setup_mode_change = None
@@ -347,7 +358,7 @@ class Dashboard:
     def _build_setup(self, parent):
         tabbar = tk.Frame(parent, bg=BG)
         tabbar.pack(fill="x", padx=18, pady=(5, 11))
-        for name in ("Setup Sheet", "Tires", "Aero", "Drivetrain", "Advanced", "Smart Advisor", "Car Dynamics"):
+        for name in ("Garage Setup", "Recommendations", "Results"):
             item = tk.Label(
                 tabbar, text=name, font=("Segoe UI", 11, "bold"),
                 bg=SURFACE_2, fg=TEXT, padx=14, pady=10, cursor="hand2",
@@ -432,6 +443,16 @@ class Dashboard:
         )
         self.advisor_text.pack(fill="both", expand=True, padx=15, pady=12)
         self.advisor_text.configure(state="disabled")
+        self.results_frame = tk.Frame(workspace, bg=BG)
+        mklabel(self.results_frame, "RESULTS — BEFORE & AFTER", 17,
+                PURPLE_LIGHT, bold=True).pack(fill="x", padx=14, pady=(12, 8))
+        self.results_text = tk.Text(
+            self.results_frame, bg=SURFACE, fg=TEXT,
+            font=("Consolas", 12), wrap="word", padx=20, pady=18,
+            relief="flat", highlightthickness=1,
+            highlightbackground="#39264f")
+        self.results_text.pack(fill="both", expand=True, padx=13, pady=9)
+        self.results_text.configure(state="disabled")
         self.dynamics_frame = tk.Frame(workspace, bg=BG)
         self.dynamics_text = tk.Text(
             self.dynamics_frame, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
@@ -441,6 +462,20 @@ class Dashboard:
         self.dynamics_text.insert("1.0", "Collect on-track shock, wheel and G-force telemetry.")
         self.dynamics_text.configure(state="disabled")
         self.setup_text = tk.Text(parent)  # Kept for existing engineer output; hidden.
+        self.evidence_button = tk.Button(
+            self.advisor_frame, text="View Evidence  →",
+            command=lambda: self.show_sheet("Evidence"),
+            font=("Segoe UI", 11, "bold"), bg=PURPLE, fg=TEXT,
+            activebackground=PURPLE_LIGHT, activeforeground=TEXT,
+            relief="flat", padx=20, pady=11)
+        self.evidence_button.pack(anchor="w", padx=15, pady=(0, 12))
+        self.back_button = tk.Button(
+            self.dynamics_frame, text="←  Back to Recommendations",
+            command=lambda: self.show_sheet("Recommendations"),
+            font=("Segoe UI", 10, "bold"), bg=SURFACE_2, fg=TEXT,
+            relief="flat", padx=15, pady=8)
+        self.back_button.pack(before=self.dynamics_text, anchor="w", padx=10, pady=(4, 0))
+        self.show_sheet("Recommendations")
 
     def _setup_mode_changed(self):
         if self.on_setup_mode_change:
@@ -487,68 +522,81 @@ class Dashboard:
             )
 
     def show_sheet(self, name):
+        if name not in ("Garage Setup", "Recommendations", "Results", "Evidence"):
+            name = "Garage Setup"
         self.mode = name
         for key, button in self.sheet_buttons.items():
             button.configure(
                 bg=PURPLE if key == name else SURFACE_2,
                 highlightbackground=PURPLE_LIGHT if key == name else "#362747",
             )
+        self.sheet_container.pack_forget()
+        self.side_reco.pack_forget()
         self.advisor_frame.pack_forget()
         self.dynamics_frame.pack_forget()
-        if name in ("Smart Advisor", "Car Dynamics"):
-            self.sheet_container.pack_forget()
-            self.side_reco.pack_forget()
-            target = self.advisor_frame if name == "Smart Advisor" else self.dynamics_frame
-            target.pack(fill="both", expand=True)
-        else:
-            self.sheet_container.pack(side="left", fill="both", expand=True)
-            self.side_reco.pack(side="right", fill="y", padx=(12, 0))
+        self.results_frame.pack_forget()
+        if name == "Garage Setup":
+            self.sheet_container.pack(fill="both", expand=True)
             self.render_sheet(self.setup_data or {})
+        elif name == "Recommendations":
+            self.advisor_frame.pack(side="left", fill="both", expand=True)
+            self.side_reco.pack(side="right", fill="y", padx=(12, 0))
+        elif name == "Results":
+            self.results_frame.pack(fill="both", expand=True)
+        else:
+            self.dynamics_frame.pack(fill="both", expand=True)
 
     def render_sheet(self, groups):
         self.setup_data = groups
-        if self.mode in ("Smart Advisor", "Car Dynamics"):
+        if self.mode != "Garage Setup":
             return
         for child in self.grid_host.winfo_children():
             child.destroy()
-        card_data = group_garage_rows(groups)
-        cards = VIEWS.get(self.mode, VIEWS["Setup Sheet"])
-        for n, title in enumerate(cards):
-            card = tk.Frame(
-                self.grid_host, bg=SURFACE, highlightbackground=BORDER,
-                highlightthickness=1,
-            )
-            card.grid(row=n // 2, column=n % 2, sticky="nsew",
-                      padx=7, pady=6)
-            tk.Label(
-                card, text=title, bg="#48216b", fg=TEXT,
-                font=("Segoe UI", 12, "bold"), anchor="w", padx=11, pady=8,
-            ).pack(fill="x")
-            hdr = tk.Frame(card, bg=SURFACE_2)
-            hdr.pack(fill="x", padx=5, pady=(6, 3))
-            for text, width in (("Setting", 17), ("Current", 12), ("Suggested", 16)):
-                mklabel(
-                    hdr, text, 9, "#d8cce5", bg=SURFACE_2,
-                    bold=True, width=width, anchor="w",
-                ).pack(side="left", padx=3)
-            rows = card_data.get(title, [])
-            if not rows:
-                rows = [
-                    {"label": name, "current": "—", "suggested": "—",
-                     "reason": "", "path": ()}
-                    for name in PLACEHOLDERS[title]
-                ]
-            for row in rows[:16]:
-                self._card_row(card, row)
-            if len(rows) > 16:
-                mklabel(
-                    card, f"+ {len(rows) - 16} more values", 9,
-                    MUTED, bg=SURFACE,
-                ).pack(fill="x", padx=10, pady=(3, 9))
-            tk.Frame(card, bg=SURFACE, height=5).pack(fill="x")
-        self.grid_host.columnconfigure(0, weight=1)
-        self.grid_host.columnconfigure(1, weight=1)
+        sections = garage_sections(groups)
+        if not sections:
+            mklabel(self.grid_host,
+                    "No garage settings available. Connect to iRacing and open "
+                    "the current car's garage; missing fields will not be invented.",
+                    12, MUTED, wraplength=850, justify="left").pack(
+                fill="x", padx=15, pady=18)
+            return
+        mklabel(self.grid_host,
+                "SECTIONS AND FIELD NAMES FROM IRACING CARSETUP DATA. "
+                "THE ACTUAL GARAGE SCREEN/TAB LOCATION IS NOT GUARANTEED.",
+                10, MUTED, wraplength=920, justify="left").pack(
+            fill="x", padx=10, pady=(8, 13))
+        for section, rows in sections.items():
+            card = tk.Frame(self.grid_host, bg=SURFACE,
+                            highlightthickness=1, highlightbackground="#392749")
+            card.pack(fill="x", padx=8, pady=(0, 12))
+            mklabel(card, section.upper(), 13, PURPLE_LIGHT,
+                    bg=SURFACE, bold=True).pack(fill="x", padx=15, pady=(12, 8))
+            for row in rows:
+                path = row.get("path") or ()
+                location = "  →  ".join(str(x) for x in path[1:])
+                is_target = bool(row.get("reason"))
+                bg = "#362348" if is_target else SURFACE
+                line = tk.Frame(card, bg=bg)
+                line.pack(fill="x", padx=8, pady=2)
+                mklabel(line, location or row["label"], 10, TEXT,
+                        bg=bg, width=53, anchor="w").pack(
+                    side="left", padx=8, pady=6)
+                mklabel(line, "Current: " + garage_value(row["current"], self.units.get()),
+                        10, TEXT, bg=bg, width=23, anchor="w").pack(side="left")
+                if is_target:
+                    mklabel(line, "TEST: " + garage_value(row["suggested"], self.units.get()),
+                            10, GREEN, bg=bg, bold=True).pack(side="left")
+                    mklabel(card, "WHY: " + str(row["reason"]),
+                            9, PURPLE_LIGHT, bg=SURFACE,
+                            wraplength=920, justify="left").pack(
+                        fill="x", padx=16, pady=(0, 6))
         self.sheet_canvas.yview_moveto(0)
+
+    def render_results(self, content):
+        self.results_text.configure(state="normal")
+        self.results_text.delete("1.0", "end")
+        self.results_text.insert("1.0", content)
+        self.results_text.configure(state="disabled")
 
     def _card_row(self, card, item):
         change = item.get("suggested") != item.get("current")
@@ -571,21 +619,36 @@ class Dashboard:
                 bg=SURFACE, anchor="w", wraplength=340,
             ).pack(fill="x", padx=8)
 
-    def update_recommendation(self, findings, car, track):
+    def update_recommendation(self, findings, car, track, garage_rows=None):
         if not findings:
-            self.goal_value.configure(text="No new supported setup experiment yet.")
+            self.goal_value.configure(text="No supported experiment yet. Collect clean laps.")
             self.changes_value.configure(
-                text="Collect repeatable clean-lap evidence. No change is prescribed.")
+                text="No matching garage adjustment found. Nothing to change yet.")
+            self.expected_value.configure(
+                text="The application will not invent an adjustment. View Evidence "
+                     "to see the telemetry currently available.")
+            return
+        finding = findings[0]
+        self.goal_value.configure(
+            text=str(finding.get("signal", "Repeatable steering behavior"))
+                 + " near " + f"{finding.get('pct', 0):.1f}%" + " of the lap.")
+        proposed = [r for rows in (garage_rows or {}).values()
+                    for r in rows if r.get("reason")]
+        if proposed:
+            row = proposed[0]
+            place = " → ".join(str(x) for x in row.get("path", ()))
+            self.changes_value.configure(
+                text="FIND IN IRACING CARSETUP:\\n" + place
+                     + "\\n\\nCURRENT: " + str(row["current"])
+                     + "     TEST: " + str(row["suggested"]))
+            self.expected_value.configure(
+                text=str(row["reason"])
+                     + "\\n\\nConfirm the exact location, legal range and step in "
+                       "the iRacing garage. Try one change and compare clean laps.")
         else:
-            self.goal_value.configure(
-                text="Review repeatable steering corrections detected by telemetry."
-            )
-            f = findings[0]
             self.changes_value.configure(
-                text=f"CURRENT EXPERIMENT\n{f['setting']}\n"
-                     f"Near {f['pct']:.1f}% lap ({f['votes']}/{f['laps']} laps)\n"
-                     "Try only this experiment, then evaluate fresh laps.")
-        self.expected_value.configure(
-            text="Possible handling improvement, not guaranteed. "
-                 "Save baseline, test one change, then compare clean laps."
-        )
+                text=str(finding.get("setting", "Suggested investigation"))
+                     + "\\nNo matching adjustable iRacing CarSetup field is available.")
+            self.expected_value.configure(
+                text="No numeric target. Verify the adjustment exists on this car. "
+                     "Review the telemetry evidence before making a change.")
