@@ -263,61 +263,65 @@ class Dashboard:
         return value_label
 
     def _build_analysis(self, parent):
-        mklabel(parent, "CLEAN LAP HISTORY", 19, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=(10, 8))
-        self.diagnostic_text = self._text_box(parent)
-        mklabel(parent, "SECTOR SPLITS & LAP DELTAS", 16, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=(12, 8))
-        self.comparison_text = self._text_box(parent)
+        intro = panel(parent, "CLEAN LAP HISTORY",
+                      "Fastest lap · Session trend · Best / last comparison")
+        intro.pack(fill="x", padx=22, pady=(11, 11))
+        area = panel(parent, "LAP TIMES & CONSISTENCY",
+                     "Actual validated complete laps; unavailable data is never filled in")
+        area.pack(fill="both", expand=True, padx=22, pady=(0, 11))
+        self.diagnostic_text = self._text_box(area)
+        bottom = panel(parent, "SECTOR SPLITS & DELTAS",
+                       "Last lap against your recorded reference")
+        bottom.pack(fill="both", expand=True, padx=22, pady=(0, 13))
+        self.comparison_text = self._text_box(bottom)
 
     def _build_driver_analysis(self, parent):
-        mklabel(parent, "DRIVER ANALYSIS", 19, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=(16, 8))
+        intro = panel(parent, "DRIVER COACH",
+                      "Actionable feedback from real lap and corner observations")
+        intro.pack(fill="x", padx=22, pady=(11, 12))
         mklabel(
-            parent,
-            "Driving feedback based on actual clean-lap telemetry, repeatable "
-            "corner patterns and iRacing sector boundaries where available.",
-            11, MUTED, wraplength=850, justify="left"
-        ).pack(fill="x", padx=22, pady=(0, 12))
-        self.driver_text = tk.Text(
-            parent, bg=SURFACE, fg=TEXT, font=("Consolas", 11),
-            wrap="word", relief="flat", padx=20, pady=18,
-            highlightthickness=1, highlightbackground="#362747",
-        )
-        self.driver_text.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+            intro,
+            "Brake  /  Throttle  /  Steering  /  Consistency  — "
+            "repeatable signals only, not guessed driving faults.",
+            11, MUTED, bg=SURFACE, justify="left",
+        ).pack(fill="x", padx=18, pady=(12, 16))
+        card = panel(parent, "COACHING INSIGHTS",
+                     "Measured differences · Priority behaviors · Clean lap evidence")
+        card.pack(fill="both", expand=True, padx=22, pady=(0, 14))
+        self.driver_text = self._text_box(card)
+        self.driver_text.configure(state="normal")
         self.driver_text.insert(
-            "1.0",
-            "Waiting for validated lap data. Drive two clean complete laps "
-            "with iRacing connected."
-        )
+            "1.0", "Waiting for validated lap data. Drive two complete clean laps "
+            "with iRacing connected.")
         self.driver_text.configure(state="disabled")
 
     def _build_track_guide(self, parent):
-        mklabel(parent, "TRACK GUIDE", 19, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=(15, 5))
+        intro = panel(parent, "TRACK GUIDE",
+                      "Live track data · Sector timeline · Verified corner observations")
+        intro.pack(fill="x", padx=22, pady=(11, 12))
         mklabel(
-            parent,
-            "Track information from iRacing, official sector boundaries, and "
-            "observations from your validated clean laps. No guessed braking markers.",
-            11, MUTED, wraplength=860, justify="left",
-        ).pack(fill="x", padx=22, pady=(0, 9))
-        mklabel(parent, "SECTOR LAYOUT • LAP DISTANCE", 12, TEXT, bold=True).pack(
-            fill="x", padx=22, pady=(1, 5))
+            intro, "The sector timeline below comes from iRacing's track data. "
+            "A full corner-by-corner map requires validated corner segmentation.",
+            10, MUTED, bg=SURFACE, justify="left", wraplength=1040
+        ).pack(fill="x", padx=19, pady=(12, 14))
+        strip = panel(parent, "LIVE SECTOR POSITION",
+                      "Purple sectors · Green marker = your current lap position")
+        strip.pack(fill="x", padx=22, pady=(0, 12))
         self.track_guide_canvas = tk.Canvas(
-            parent, bg=SURFACE, height=84, bd=0,
-            highlightthickness=1, highlightbackground="#362747",
+            strip, bg=SURFACE, height=90, bd=0,
+            highlightthickness=0,
         )
-        self.track_guide_canvas.pack(fill="x", padx=20, pady=(0, 12))
+        self.track_guide_canvas.pack(fill="x", padx=18, pady=(9, 14))
         self.track_guide_canvas.bind(
             "<Configure>", lambda _event: self.render_track_guide_chart())
         self.track_guide_data = {}
-        self.track_guide_text = tk.Text(
-            parent, bg=SURFACE, fg=TEXT, font=("Consolas", 10),
-            wrap="word", relief="flat", padx=18, pady=14,
-            highlightthickness=1, highlightbackground="#362747",
-        )
-        self.track_guide_text.pack(fill="both", expand=True, padx=20, pady=(0, 14))
-        self.track_guide_text.insert("1.0", "Connect to iRacing to load the track guide.")
+        detail = panel(parent, "TRACK & LAP BREAKDOWN",
+                       "Current layout, official sectors and repeatable observations")
+        detail.pack(fill="both", expand=True, padx=22, pady=(0, 14))
+        self.track_guide_text = self._text_box(detail)
+        self.track_guide_text.configure(state="normal")
+        self.track_guide_text.insert(
+            "1.0", "Connect to iRacing to load track metadata and sector boundaries.")
         self.track_guide_text.configure(state="disabled")
 
     def render_track_guide(self, data, report):
@@ -364,13 +368,42 @@ class Dashboard:
                            anchor="e", fill=MUTED, font=("Segoe UI", 8))
 
     def _build_home(self, parent):
-        mklabel(parent, "RACE DASHBOARD", 19, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=16)
-        mklabel(
-            parent, "Live car data above. Lap analysis and setup recommendations "
-            "are accessible from the sidebar.", 12, MUTED, wraplength=790,
-            justify="left",
-        ).pack(fill="x", padx=22)
+        hero = panel(parent, accent=True)
+        hero.pack(fill="x", padx=22, pady=(14, 13))
+        mklabel(hero, "RACE ENGINEER", 23, TEXT, bg=SURFACE,
+                bold=True).pack(anchor="w", padx=25, pady=(22, 7))
+        mklabel(hero, "Live session command center",
+                13, PURPLE_LIGHT, bg=SURFACE).pack(
+            anchor="w", padx=25, pady=(0, 8))
+        mklabel(hero,
+                "Monitor the active iRacing session, then move directly "
+                "to driving analysis or setup work. All readings use the live SDK.",
+                11, MUTED, bg=SURFACE, wraplength=900, justify="left"
+        ).pack(anchor="w", padx=25, pady=(0, 24))
+        sections = tk.Frame(parent, bg=BG)
+        sections.pack(fill="x", padx=22)
+        for index, (symbol, title, subtitle, target) in enumerate((
+            ("◷", "Lap Analysis", "Clean lap history and sector differences", "Lap Analysis"),
+            ("◎", "Driver Coach", "Braking, throttle and consistency", "Driver Analysis"),
+            ("◇", "Track Guide", "Track position and corner observations", "Track Guide"),
+            ("⚒", "Setup Engineer", "Find, test and measure setup changes", "Setup Engineer"),
+        )):
+            card = panel(sections, accent=index == 3)
+            card.grid(row=index // 2, column=index % 2, sticky="nsew",
+                      padx=(0, 10) if index % 2 == 0 else (0, 0),
+                      pady=(0, 10))
+            mklabel(card, symbol, 21, PURPLE_LIGHT, bg=SURFACE).pack(
+                anchor="w", padx=18, pady=(16, 2))
+            mklabel(card, title, 13, TEXT, bg=SURFACE,
+                    bold=True).pack(anchor="w", padx=18)
+            mklabel(card, subtitle, 10, MUTED, bg=SURFACE).pack(
+                anchor="w", padx=18, pady=(5, 12))
+            action_button(
+                card, "Open  →", compact=True,
+                command=lambda page=target: self.show_page(page)
+            ).pack(anchor="w", padx=18, pady=(0, 16))
+        sections.columnconfigure(0, weight=1)
+        sections.columnconfigure(1, weight=1)
 
     def _build_car_dynamics(self, parent):
         header = panel(parent, "CAR DYNAMICS",
@@ -394,34 +427,37 @@ class Dashboard:
         self.car_dynamics_text.configure(state="disabled")
 
     def _build_settings(self, parent):
-        mklabel(parent, "SETTINGS", 19, PURPLE_LIGHT, bold=True).pack(
-            fill="x", padx=22, pady=(18, 16))
-        mklabel(parent, "DISPLAY UNITS", 14, TEXT, bold=True).pack(
-            fill="x", padx=22, pady=(6, 8))
-        mklabel(
-            parent,
-            "Choose the units shown in telemetry and the garage sheet. "
-            "This does not change iRacing's settings or recorded source data.",
-            11, MUTED, wraplength=780, justify="left",
-        ).pack(fill="x", padx=22, pady=(0, 12))
+        hero = panel(parent, "PREFERENCES",
+                     "Personalize your Race Engineer display without altering iRacing")
+        hero.pack(fill="x", padx=22, pady=(13, 14))
+        units = panel(parent, "DISPLAY UNITS",
+                      "Changes only how data is shown in Race Engineer")
+        units.pack(fill="x", padx=22, pady=(0, 13))
         for value, title in (
-            ("US", "US / Imperial — mph, °F, psi, inches, pounds, US gallons"),
-            ("Metric", "Metric — km/h, °C, kPa, millimeters, kilograms, liters"),
+            ("US", "US / Imperial  ·  mph, °F, psi, inches, pounds"),
+            ("Metric", "Metric  ·  km/h, °C, kPa, mm, kg"),
         ):
             tk.Radiobutton(
-                parent, text=title, variable=self.units, value=value,
+                units, text=title, variable=self.units, value=value,
                 command=self._units_changed,
                 bg=SURFACE_2, fg=TEXT, selectcolor=PURPLE,
                 activebackground=SURFACE_2, activeforeground=TEXT,
-                font=("Segoe UI", 12), anchor="w", padx=15, pady=12,
-                highlightthickness=0, indicatoron=True,
-            ).pack(fill="x", padx=22, pady=5)
-        mklabel(
-            parent,
-            "Where the iRacing garage reports an unknown unit, "
-            "Race Engineer leaves the value unchanged to avoid guessing.",
-            10, MUTED, wraplength=780, justify="left",
-        ).pack(fill="x", padx=22, pady=18)
+                font=(FONT, 12), anchor="w", padx=17, pady=12,
+                highlightthickness=0, indicatoron=True, relief="flat"
+            ).pack(fill="x", padx=17, pady=(12, 2))
+        mklabel(units,
+                "Unknown garage units are preserved exactly as supplied by iRacing.",
+                10, MUTED, bg=SURFACE, wraplength=850, justify="left"
+        ).pack(fill="x", padx=19, pady=(13, 18))
+        appinfo = panel(parent, "LOCAL DATA & APPLICATION",
+                        "Privacy and update behavior")
+        appinfo.pack(fill="x", padx=22)
+        mklabel(appinfo,
+                "Telemetry is stored on this PC. Setup recommendations are "
+                "experimental and never write directly to the iRacing garage. "
+                "Use the update button in the application to install verified releases.",
+                11, TEXT, bg=SURFACE, wraplength=890, justify="left",
+        ).pack(fill="x", padx=19, pady=(16, 19))
 
     def _units_changed(self):
         if self.on_units_change:
