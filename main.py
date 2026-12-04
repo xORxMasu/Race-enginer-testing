@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import irsdk
 from lap_analysis import LapAnalyzer
@@ -24,7 +24,8 @@ from garage_sheet import suggested_rows, summarize_sheet, flatten_setup
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
-from offline_setup_builder import current_session_plan, load_legal_profile
+from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
+from iracing_setup_export import parse_export
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
@@ -98,6 +99,7 @@ unit_system = load_units()
 record = False
 session = ""
 latest = {}
+offline_document = None
 last_commit = 0
 last_try = 0
 count = 0
@@ -428,6 +430,53 @@ def change_setup_mode(mode):
 ui.set_setup_mode_callback(change_setup_mode)
 
 
+def import_offline_setup():
+    """Open actual iRacing exported HTML in the existing setup screen."""
+    global latest, offline_document, garage_sheet_identity
+    if ir.is_initialized and ir.is_connected:
+        messagebox.showinfo(
+            "Live iRacing session",
+            "Disconnect from the live session before importing an offline baseline."
+        )
+        return
+    path = filedialog.askopenfilename(
+        title="Import iRacing garage setup export",
+        filetypes=[("iRacing garage HTML", "*.htm *.html"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    try:
+        document = parse_export(Path(path).read_bytes())
+    except (OSError, UnicodeError, ValueError) as exc:
+        messagebox.showerror("Cannot import garage export", str(exc))
+        return
+    if car_id(document["car"]) is None:
+        messagebox.showwarning(
+            "Unsupported car",
+            "This builder currently targets the 2014 Holden VF and 2014 Ford FG."
+        )
+        return
+    offline_document = document
+    latest = {
+        "car": document["car"], "car_path": document["car"],
+        "track": document["track"], "setup": document["setup"],
+        "telemetry": {}, "available_variables": [],
+    }
+    garage_sheet_identity = None
+    setup_plan.reset_identity((document["car"], document["track"], "offline"))
+    if setup_plan.mode != "Build Setup":
+        setup_plan.set_mode("Build Setup")
+        ui.setup_approach.set("Build Setup")
+    refresh_setup()
+    refresh_smart_advisor()
+    ui.show_page("Setup Engineer")
+    ui.show_sheet("Garage Setup")
+    status.configure(text="Offline garage baseline imported", fg="#86efac")
+
+
+ui.set_import_setup_callback(import_offline_setup)
+
+
 def refresh_dynamics():
     ui.render_dynamics(dynamics_analyzer.report(setup_plan.mode))
 
@@ -447,6 +496,14 @@ def build_live_candidate():
     """
     if setup_plan.mode != "Build Setup" or not latest or not isinstance(latest.get("setup"), dict):
         return None
+    if offline_document is not None:
+        report = build_from_export(
+            offline_document, goal="balanced", session_type="race",
+            options=(), open_setup=False,
+        )
+        if report["car_supported"]:
+            report["status"] = "offline_baseline_loaded"
+        return report
     profile_file = ROOT / "garage_legal_options.json"
     try:
         profile = load_legal_profile(profile_file) if profile_file.is_file() else {}
@@ -679,6 +736,10 @@ def tick():
                 ir.shutdown()
                 ir.startup()
         if ir.is_initialized and ir.is_connected:
+            global offline_document
+            if offline_document is not None:
+                offline_document = None
+                garage_sheet_identity = None
             ir.freeze_var_buffer_latest()
             try:
                 driver_info = read("DriverInfo") or {}
@@ -806,10 +867,18 @@ def tick():
             analyzer.reset()
             position_analyzer.reset()
             corner_analyzer.reset()
-            status.configure(text="Waiting for iRacing...", fg="#c084fc")
-            ui.sidebar_session.configure(text="Waiting for iRacing\nTelemetry is local")
-            car.configure(text="Car: —")
-            track.configure(text="Track: —")
+            status.configure(
+                text="Offline garage baseline loaded" if offline_document else "Waiting for iRacing...",
+                fg="#86efac" if offline_document else "#c084fc",
+            )
+            ui.sidebar_session.configure(
+                text=("Offline setup\n" + str(latest.get("track", "")))
+                if offline_document else "Waiting for iRacing\nTelemetry is local"
+            )
+            car.configure(text="Car: " + str(latest.get("car", "—"))
+                          if offline_document else "Car: —")
+            track.configure(text="Track: " + str(latest.get("track", "—"))
+                            if offline_document else "Track: —")
             metrics.configure(text="")
             controls.configure(text="")
         info.configure(text=f'Local recording: {"ON" if record else "OFF"} | {count} samples • Team sync disabled')
