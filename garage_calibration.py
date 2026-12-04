@@ -17,6 +17,7 @@ import uuid
 from garage_sheet import flatten_setup
 from garage_control_catalog import catalog_setup, classify_field
 from v8_garage_profiles import car_id
+from units import garage_value
 
 SCHEMA = 2
 # Key and exactly two options; no defaults for forces/stiffness mappings.
@@ -60,6 +61,17 @@ def numeric(value):
     # Preserve symbols such as % and quote inches; normalization otherwise
     # makes an unsupported unitless number look compatible with 53.9%.
     return number, re.sub(r"\s+", "", m.group(2).casefold())
+
+def display_for_units(value, system="Metric"):
+    """Display a converted reading without changing the exact SDK garage value.
+
+    Converted display values can be rounded and must NEVER be used as
+    evidence of a legal one-click increment or saved as legal options.
+    """
+    actual = str(value)
+    display = garage_value(actual, system)
+    return f"{display} (SDK: {actual})" if display != actual else actual
+
 
 def _identity(snapshot):
     if not isinstance(snapshot, dict) or not snapshot.get("connected"):
@@ -156,8 +168,22 @@ class LiveGarageCalibration:
         after = _fields(setup)
         target = _read(setup, p["path"])
         old_num, new_num = numeric(p["original"]), numeric(target)
-        if not new_num or old_num[1] != new_num[1] or old_num[0] == new_num[0]:
-            raise ValueError("The selected garage field did not change to a compatible number.")
+        if new_num is None:
+            raise ValueError("The selected garage field has no numeric SDK reading after the click.")
+        if old_num[1] != new_num[1]:
+            raise ValueError(
+                "The SDK reading changed units from " + (old_num[1] or "unitless") +
+                " to " + (new_num[1] or "unitless") +
+                ". Keep iRacing garage units fixed during A/B/C capture; "
+                "restart calibration. The PSI/kPa display selector does not "
+                "change the real SDK values."
+            )
+        if old_num[0] == new_num[0]:
+            raise ValueError(
+                "The selected garage control has not changed in the live SDK. "
+                "Wait for the iRacing CarSetup value to update, check that "
+                "you clicked the selected control, then press B again."
+            )
         others = _readout_only_changes(p["before"], after, p["path"], p["car"])
         if others:
             raise ValueError("Other garage controls/unknown fields also changed: " +
@@ -173,8 +199,14 @@ class LiveGarageCalibration:
         p = self._pending("changed")
         setup = _validate_live(snapshot, p["identity"])
         restored = _read(setup, p["path"])
-        if restored != p["original"]:
-            raise ValueError("The original value has not been restored.")
+        # Permit a harmless textual reformat (160 kPa -> 160.0 kPa),
+        # but never treat a unit conversion or a rounded near-match
+        # as evidence that the exact garage setting was restored.
+        if restored != p["original"] and numeric(restored) != numeric(p["original"]):
+            raise ValueError(
+                "The original SDK value has not been restored. "
+                "Restore " + p["original"] + " in iRacing, then press C."
+            )
         others = _readout_only_changes(p["before"], _fields(setup),
                                        p["path"], p["car"])
         if others:
