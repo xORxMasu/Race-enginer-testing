@@ -26,6 +26,7 @@ from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
 from iracing_setup_export import parse_export
+from garage_control_catalog import catalog_setup, export_catalog_bundle
 from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
@@ -33,7 +34,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.4-beta"
+VERSION = "0.9.5-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -476,6 +477,64 @@ def import_offline_setup():
 
 
 ui.set_import_setup_callback(import_offline_setup)
+
+
+def export_garage_audit():
+    """Export observed fields + an UNVERIFIED legal-options checklist.
+
+    No SDK readout is treated as a legal selectable value.
+    """
+    document = offline_document
+    if document is None and latest and isinstance(latest.get("setup"), dict):
+        document = {
+            "car": latest.get("car_path") or latest.get("car"),
+            "track": latest.get("track", ""),
+            "setup_name": "live_garage_snapshot",
+            "setup": latest["setup"],
+        }
+    if document is None:
+        messagebox.showinfo(
+            "Garage audit",
+            "Import an iRacing garage .htm setup or connect to a supported live "
+            "garage before exporting its control checklist.",
+        )
+        return
+    if car_id(document.get("car")) is None:
+        messagebox.showwarning(
+            "Garage audit",
+            "Only legacy Holden VF and Ford FG are supported for this catalog.",
+        )
+        return
+    path = filedialog.asksaveasfilename(
+        title="Save garage control audit",
+        defaultextension=".json",
+        initialfile="RaceEngineer-V8-Garage-Audit.json",
+        filetypes=[("JSON audit", "*.json")],
+    )
+    if not path:
+        return
+    try:
+        bundle = export_catalog_bundle(document, path)
+    except (OSError, ValueError) as exc:
+        messagebox.showerror("Garage audit export failed", str(exc))
+        return
+    summary = bundle["catalog"]
+    status.configure(
+        text=f"Garage audit saved: {summary['field_count']} observed fields",
+        fg="#86efac",
+    )
+    messagebox.showinfo(
+        "Garage audit exported",
+        f"Saved {summary['field_count']} garage fields.\\n"
+        f"{summary['control_candidates']} possible controls, "
+        f"{summary['readouts']} readouts, "
+        f"{summary['unknown_fields']} unknown.\\n\\n"
+        "This is a review checklist, not verified legal ranges. "
+        "No numerical setup recommendations have been authorized.",
+    )
+
+
+ui.set_export_control_audit_callback(export_garage_audit)
 
 
 def refresh_dynamics():
@@ -973,6 +1032,20 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert "garage values" in ui.setup_sheet_status.cget("text"), (
                     "Imported garage fields were not shown"
                 )
+                save = filedialog.asksaveasfilename
+                auditfile = Path(testdir) / "garage-audit.json"
+                filedialog.asksaveasfilename = lambda **_kwargs: str(auditfile)
+                notify = messagebox.showinfo
+                messagebox.showinfo = lambda *_args, **_kwargs: None
+                try:
+                    ui.export_audit_button.invoke()
+                finally:
+                    filedialog.asksaveasfilename = save
+                    messagebox.showinfo = notify
+                data = json.loads(auditfile.read_text("utf-8"))
+                assert data["review_draft"]["verified_current_session"] is False
+                assert data["catalog"]["car_id"] == "holden_vf_2014"
+                assert data["catalog"]["field_count"] >= 3
         finally:
             close()
     app.after(700, _ui_smoke)
