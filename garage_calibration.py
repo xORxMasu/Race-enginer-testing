@@ -69,6 +69,11 @@ def display_for_units(value, system="Metric"):
     evidence of a legal one-click increment or saved as legal options.
     """
     actual = str(value)
+    parsed = numeric(actual)
+    # The wizard selector is only for tire pressure, not spring dimensions,
+    # camber, fuel, or unrelated garage display units.
+    if parsed is None or parsed[1] not in ("psi", "kpa"):
+        return actual
     display = garage_value(actual, system)
     return f"{display} (SDK: {actual})" if display != actual else actual
 
