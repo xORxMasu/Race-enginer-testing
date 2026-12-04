@@ -1,0 +1,29 @@
+name: Holden Road Atlanta Five Clean Lap Replay Proof
+on:
+  push:
+    branches: [test/holden-road-atlanta-replay]
+permissions:
+  contents: read
+jobs:
+  synthetic-replay:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application runtime
+        run: python -m pip install -r requirements.txt
+      - name: Python compilation check
+        run: python -m compileall -q .
+      - name: Run entire existing project test suite
+        run: python -m unittest discover -v
+      - name: Generate five-lap proof from real analyzer code
+        run: python holden_road_atlanta_replay.py --output-dir replay-proof
+      - name: Upload reproducible replay JSON and human readable report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Holden-Road-Atlanta-Synthetic-Replay-Proof
+          path: |
+            replay-proof/holden_road_atlanta_replay.json
+            replay-proof/holden_road_atlanta_replay.md
