@@ -1,0 +1,19 @@
+name: Build reproducible offline demo source package
+on:
+  push:
+    branches: [demo/holden-road-atlanta-video]
+permissions:
+  contents: read
+jobs:
+  demo-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip exact release-era source for offline demonstration
+        shell: bash
+        run: |
+          zip -qr race-engineer-demo-source.zip . -x '.git/*' -x '*.ibt' -x 'baseline.htm'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Race-Engineer-Actual-Source-For-Offline-Video
+          path: race-engineer-demo-source.zip
