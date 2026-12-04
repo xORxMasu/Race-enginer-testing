@@ -6,34 +6,40 @@ The existing *Build Setup* screen now computes spring-rate relationships directl
 
 With Python installed, run:
 
-\`\`\`powershell
+```powershell
 python setup_engineering.py "baseline.htm" --goal balanced --output "engineering-report.json"
-\`\`\`
+```
 
 With an OPTIONAL saved options profile that was verified while a matching garage was open, run:
 
-\`\`\`powershell
+```powershell
 python setup_engineering.py "baseline.htm" --goal stable --options-profile "garage_legal_options.json" --output "engineering-report.json"
-\`\`\`
+```
 
 This is an **offline hypothesis preview only**. Even a previously verified options list does not establish the legal choices in the current iRacing build/session. Recheck before editing the car. A draft made by **Export Garage Audit** is intentionally *not* a verified profile and produces no numeric previews.
 
-The Setup Engineer view and existing **Export Garage Audit** also show/store the baseline engineering metrics. The UI layout is unchanged.
+The Setup Engineer view and existing **Export Garage Audit** also show/store the baseline engineering metrics. The existing screen includes a compact **Balanced / Stable / Rotation / Traction** goal selector; it changes the hypothesis order, not actual physics calibration.
+
+### Static chassis data directly from real garage exports
+
+When corner weight and ride-height readouts are present, the engineer also calculates total static corner weight, percent front load from all four corners, LF+RR diagonal percent, left weight percentage and the average rear-minus-front *static ride-height difference*. Those values require no additional measurements. They are not sprung mass, dynamic roll balance or an ideal brake bias. When hot pressures are present, it reports observed left-right differences, not recommended pressures.
+
+The player's original garage exports and recorded telemetry are kept private and are **not** committed to this public repository. Automated tests use deliberately synthetic fixtures.
 
 ## Physical equations implemented
 
-- Garage spring rates in pounds-force/inch are converted to newtons/meter using \`1 lbf/in = 175.126835 N/m\`.
+- Garage spring rates in pounds-force/inch are converted to newtons/meter using `1 lbf/in = 175.126835 N/m`.
 - Front raw spring share uses the average of the *explicit* LF and RF spring rates, divided by front+rear averages. **This is not the same as actual roll stiffness balance**.
-- When all the necessary, sourced vehicle parameters are supplied, calculate wheel spring rate as \`K_w = K_spring × (spring travel / wheel travel)^2\`.
-- The simplified sprung ride frequency is \`f = sqrt(K_w / m_sprung_corner) / (2π)\`. It does not include tire compliance, bump stops, wheel-rate nonlinearities, aero, or crossweight.
-- Optional spring-only axle roll stiffness proxy is \`K_phi = K_w × track_width^2 / 2\` for a symmetric pair of springs. **Does not include anti-roll bars, roll centers, tire compliance or unsprung effects.**
-- Optional illustrative 1-g front normal-load fraction under braking is \`static_front_sprung_fraction + cg_height / wheelbase\`; this is **not** an optimal brake-bias target or a measured tire load.
+- When all the necessary, sourced vehicle parameters are supplied, calculate wheel spring rate as `K_w = K_spring × (spring travel / wheel travel)^2`.
+- The simplified sprung ride frequency is `f = sqrt(K_w / m_sprung_corner) / (2π)`. It does not include tire compliance, bump stops, wheel-rate nonlinearities, aero, or crossweight.
+- Optional spring-only axle roll stiffness proxy is `K_phi = K_w × track_width^2 / 2` for a symmetric pair of springs. **Does not include anti-roll bars, roll centers, tire compliance or unsprung effects.**
+- Optional illustrative 1-g front normal-load fraction under braking is `static_front_sprung_fraction + cg_height / wheelbase`; this is **not** an optimal brake-bias target or a measured tire load.
 
 No source-backed mass, weight distribution, suspension motion ratio, center-of-gravity height, wheelbase, track widths, ARB rate, aero map, damping map, or tire model is available in the garage HTML. The program **leaves these outputs uncalculated** instead of inventing Holden parameters.
 
-For optional user-supplied measurements, create \`vehicle_parameters.json\` inside the RaceEngineer local data folder (or supply \`--vehicle-parameters\` on CLI). Every physical parameter set requires a non-empty \`source\`. For example, with **deliberately synthetic example values only**:
+For optional user-supplied measurements, create `vehicle_parameters.json` inside the RaceEngineer local data folder (or supply `--vehicle-parameters` on CLI). Every physical parameter set requires a non-empty `source`. For example, with **deliberately synthetic example values only**:
 
-\`\`\`json
+```json
 {
   "source": "SYNTHETIC TEST DIMENSIONS — NOT ACTUAL HOLDEN",
   "sprung_mass_kg": 1350,
@@ -45,7 +51,7 @@ For optional user-supplied measurements, create \`vehicle_parameters.json\` insi
   "wheelbase_m": 2.60,
   "cg_height_m": 0.50
 }
-\`\`\`
+```
 
 Never substitute these example numbers for verified real data.
 
@@ -60,7 +66,7 @@ With a historical user-verified garage-options JSON for this exact car and track
 
 The code orders candidate scenarios by a chosen goal. It does **not** claim to predict lap time, mechanical grip, or the optimum setup. With prior validated telemetry findings, it can prioritize candidate topics, but steering corrections are not proof of a mechanical fault.
 
-No profile = **zero numeric candidates**. No made-up legal limits, no automatic editing of an iRacing garage or generation of native \`.sto\` files.
+No profile = **zero numeric candidates**. No made-up legal limits, no automatic editing of an iRacing garage or generation of native `.sto` files.
 
 ## Outstanding work to claim a true 80%-accurate race-car setup engine
 
