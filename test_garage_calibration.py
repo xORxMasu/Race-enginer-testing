@@ -117,7 +117,7 @@ class GarageCalibrationTests(unittest.TestCase):
         self.assertEqual(display_for_units("160 kPa", "US"),
                          "23.2 psi (SDK: 160 kPa)")
         self.assertEqual(display_for_units("23.2 psi", "Metric"),
-                         "159.9 kPa (SDK: 23.2 psi)")
+                         "160.0 kPa (SDK: 23.2 psi)")
         self.assertEqual(display_for_units("23.2 psi", "US"), "23.2 psi")
         self.assertEqual(display_for_units("53.9%", "US"), "53.9%")
 
