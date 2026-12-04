@@ -97,6 +97,24 @@ class EngineeringPhysicsTests(unittest.TestCase):
         self.assertIn("sprung_mass_kg", result["missing_inputs"])
         self.assertIsNone(result["parameter_source"])
 
+    def test_spring_sensitivity_does_not_invent_garage_options(self):
+        metrics = engineering_metrics(BASELINE)
+        sensitivity = metrics["theoretical_spring_sensitivity"]
+        self.assertIn("front_minus_5pct", sensitivity)
+        self.assertLess(
+            sensitivity["front_minus_5pct"]["front_raw_rate_share_pct"],
+            metrics["spring_rate_share_front_pct"],
+        )
+        self.assertGreater(
+            sensitivity["front_plus_5pct"]["front_raw_rate_share_pct"],
+            metrics["spring_rate_share_front_pct"],
+        )
+        self.assertTrue(all(
+            not entry["known_legal_garage_setting"]
+            and entry["predicted_lap_time_s"] is None
+            for entry in sensitivity.values()
+        ))
+
     def test_optional_sourced_physical_model_calculates_frequency_and_roll(self):
         result = engineering_metrics(BASELINE, PARAMETERS)
         front_kwheel = 743 * LBF_IN_TO_N_M * .75**2
