@@ -137,6 +137,8 @@ class Dashboard:
         self.on_setup_mode_change = None
         self.on_import_setup = None
         self.on_export_control_audit = None
+        self.on_engineering_goal_change = None
+        self.engineering_goal = tk.StringVar(master=root, value="balanced")
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
         self.side_buttons = {}
@@ -521,6 +523,26 @@ class Dashboard:
             button.pack(side="left", padx=(0, 5), pady=5)
             self.mode_buttons[option] = button
 
+        # A compact engineering-goal selector on the existing screen; it
+        # changes the what-if ranking, never simulates real car performance.
+        goal_row = tk.Frame(parent, bg=BG)
+        goal_row.pack(fill="x", padx=24, pady=(0, 7))
+        mklabel(goal_row, "OFFLINE ENGINEERING GOAL", 9, MUTED,
+                bold=True).pack(side="left", padx=(0, 13))
+        self.engineering_goal_buttons = {}
+        for option in ("balanced", "stable", "rotation", "traction"):
+            control = tk.Radiobutton(
+                goal_row, text=option.replace("_", " ").title(),
+                variable=self.engineering_goal, value=option,
+                command=self._engineering_goal_changed, indicatoron=False,
+                font=(FONT, 9, "bold"), bg=SURFACE_2, fg=TEXT,
+                selectcolor=PURPLE, activebackground=PURPLE,
+                activeforeground=TEXT, borderwidth=0, relief="flat",
+                padx=11, pady=6, highlightthickness=0,
+            )
+            control.pack(side="left", padx=(0, 5))
+            self.engineering_goal_buttons[option] = control
+
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
         for index, name in enumerate(("Garage Setup", "Recommendations", "Results")):
@@ -729,6 +751,13 @@ class Dashboard:
 
     def set_export_control_audit_callback(self, callback):
         self.on_export_control_audit = callback
+
+    def _engineering_goal_changed(self):
+        if self.on_engineering_goal_change:
+            self.on_engineering_goal_change(self.engineering_goal.get())
+
+    def set_engineering_goal_callback(self, callback):
+        self.on_engineering_goal_change = callback
 
     def render_dynamics(self, report):
         self.dynamics_text.configure(state="normal")

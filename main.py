@@ -27,6 +27,7 @@ from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
 from iracing_setup_export import parse_export
 from garage_control_catalog import catalog_setup, export_catalog_bundle
+from setup_engineering import what_if_trials, readable_engineering_report
 from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
@@ -34,7 +35,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.5-beta"
+VERSION = "0.9.6-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -514,7 +515,7 @@ def export_garage_audit():
     if not path:
         return
     try:
-        bundle = export_catalog_bundle(document, path)
+        bundle = export_catalog_bundle(document, path, engineering_preview=build_engineering_preview())
     except (OSError, ValueError) as exc:
         messagebox.showerror("Garage audit export failed", str(exc))
         return
@@ -548,6 +549,54 @@ def refresh_setup_results():
     ))
 
 
+def build_engineering_preview():
+    """Offline physics and ranked what-if data, never a claimed fast setup.
+
+    Stored profiles are for OFFLINE exploration only; every proposed value
+    must be reverified in the current iRacing garage before being applied.
+    No new on-track laps or recorded IBT upload are required for calculations.
+    """
+    if not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    profile = {}
+    parameters = None
+    warning = None
+    profile_file = ROOT / "garage_legal_options.json"
+    parameter_file = ROOT / "vehicle_parameters.json"
+    try:
+        if profile_file.is_file():
+            profile = load_legal_profile(profile_file)
+    except (OSError, ValueError, TypeError) as exc:
+        warning = "Garage options profile ignored: " + str(exc)
+    try:
+        if parameter_file.is_file():
+            parameters = load_legal_profile(parameter_file)
+    except (OSError, ValueError, TypeError) as exc:
+        warning = "Vehicle parameter file ignored: " + str(exc)
+    observations, _note = corner_analyzer.findings()
+    args = dict(
+        car=latest.get("car_path") or latest.get("car"),
+        track=latest.get("track") or "",
+        profile=profile, goal=ui.engineering_goal.get(),
+        handling_topics=(observations if offline_document is None else ()),
+    )
+    try:
+        result = what_if_trials(
+            latest["setup"], vehicle_parameters=parameters, **args
+        )
+    except (ValueError, TypeError) as exc:
+        # A malformed local model must not break the garage UI or block a
+        # baseline inspection. Report the problem and skip its calculations.
+        result = what_if_trials(
+            latest["setup"], vehicle_parameters=None, **args
+        )
+        warning = "Vehicle model rejected: " + str(exc)
+    if warning:
+        result["parameter_error"] = warning
+        result["warnings"].append(warning)
+    return result
+
+
 def build_live_candidate():
     """Build the current legal candidate or baseline without requiring a stint.
 
@@ -558,11 +607,12 @@ def build_live_candidate():
         return None
     if offline_document is not None:
         report = build_from_export(
-            offline_document, goal="balanced", session_type="race",
+            offline_document, goal=ui.engineering_goal.get(), session_type="race",
             options=(), open_setup=False,
         )
         if report["car_supported"]:
             report["status"] = "offline_baseline_loaded"
+        report["engineering"] = build_engineering_preview()
         return report
     profile_file = ROOT / "garage_legal_options.json"
     try:
@@ -571,13 +621,15 @@ def build_live_candidate():
         profile = {}
     telemetry = latest.get("telemetry") or {}
     findings, _ = corner_analyzer.findings()
-    return current_session_plan(
+    result = current_session_plan(
         latest["setup"], car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track"), session_num=telemetry.get("SessionNum"),
-        goal="balanced", session_type="race", profile=profile,
+        goal=ui.engineering_goal.get(), session_type="race", profile=profile,
         findings=findings,
         in_garage=telemetry.get("IsOnTrack") is not True,
     )
+    result["engineering"] = build_engineering_preview()
+    return result
 
 
 def refresh_setup(*_args):
@@ -750,6 +802,13 @@ def refresh_smart_advisor():
                     "To generate exact candidates, add current-session verified "
                     "garage control options."
                 )
+    # Recalculate immediately when the offline engineering goal changes.
+    # This is a presentation-side change; no garage edits or SDK writes.
+    if setup_plan.mode == "Build Setup" and offline_document is not None:
+        ui.plan_status.configure(
+            text="OFFLINE BASELINE — " + ui.engineering_goal.get().title() +
+            " engineering preview. No new driving required."
+        )
     if not selected:
         ui.goal_value.configure(text=live_status)
         # Show real sensor calculations directly in the visible Setup Engineer
@@ -771,7 +830,36 @@ def refresh_smart_advisor():
                 "should be stiffened or softened. Setup advice requires "
                 "repeatable corner evidence and a verified garage control."
             )
+    # The offline setup page shows actual mathematical relationships without
+    # a fake simulation, invented legal settings, or any lap upload.
+    if setup_plan.mode == "Build Setup" and offline_document is not None:
+        report = build_live_candidate()
+        engineer = report.get("engineering") if report else None
+        if engineer:
+            ui.goal_value.configure(
+                text="OFFLINE SPRING / CHASSIS ENGINEERING\n"
+                "Calculated from imported garage values; no driving required."
+            )
+            ui.expected_value.configure(
+                text=readable_engineering_report(engineer)
+            )
+            trials = engineer["what_if_trials"]
+            if trials:
+                first = trials[0]
+                changes = ", ".join(
+                    " / ".join(item["path"]) + ": " + item["current"] +
+                    " -> " + item["proposed"]
+                    for item in first["changes"]
+                )
+                ui.changes_value.configure(
+                    text="OFFLINE WHAT-IF ONLY — NOT VERIFIED IN LIVE GARAGE\n"
+                    + first["topic"] + ": " + changes
+                )
 
+
+ui.set_engineering_goal_callback(
+    lambda _goal: (refresh_setup(), refresh_smart_advisor())
+)
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
     refresh_setup(), refresh_smart_advisor(), refresh_driver_analysis(), refresh_track_guide()
@@ -1046,6 +1134,18 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert data["review_draft"]["verified_current_session"] is False
                 assert data["catalog"]["car_id"] == "holden_vf_2014"
                 assert data["catalog"]["field_count"] >= 3
+                ui.engineering_goal.set("stable")
+                ui._engineering_goal_changed()
+                assert "Goal: stable" in ui.expected_value.cget("text"), (
+                    "Changing the goal did not refresh the offline engineering engine"
+                )
+                ui.engineering_goal.set("balanced")
+                ui._engineering_goal_changed()
+                assert "engineering_preview" in data, "Engineering metrics were not exported"
+                assert data["engineering_preview"]["safe_to_apply_without_live_validation"] is False
+                assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
+                    "The visible Build Setup UI omitted offline physics calculations"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)

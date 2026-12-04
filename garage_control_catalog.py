@@ -180,7 +180,7 @@ def compare_export_catalogs(baseline, other):
     }
 
 
-def export_catalog_bundle(document, target):
+def export_catalog_bundle(document, target, *, engineering_preview=None):
     """Write local JSON audit + review draft. Never include telemetry or credentials."""
     if not isinstance(document, dict) or not isinstance(document.get("setup"), dict):
         raise ValueError("No valid imported garage export")
@@ -189,9 +189,17 @@ def export_catalog_bundle(document, target):
         document["setup"], car=document.get("car"), track=document.get("track", ""),
         setup_name=document.get("setup_name", ""),
     )
+    from setup_engineering import what_if_trials
     bundle = {
         "schema": SCHEMA, "catalog": catalog,
         "review_draft": draft_legal_profile(catalog),
+        "engineering_preview": (
+            engineering_preview if isinstance(engineering_preview, dict)
+            else what_if_trials(
+                document["setup"], car=document.get("car"),
+                track=document.get("track", ""), profile=None,
+            )
+        ),
     }
     target.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", "utf-8")
     return bundle
