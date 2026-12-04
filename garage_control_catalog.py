@@ -189,9 +189,14 @@ def export_catalog_bundle(document, target):
         document["setup"], car=document.get("car"), track=document.get("track", ""),
         setup_name=document.get("setup_name", ""),
     )
+    from setup_engineering import what_if_trials
     bundle = {
         "schema": SCHEMA, "catalog": catalog,
         "review_draft": draft_legal_profile(catalog),
+        "engineering_preview": what_if_trials(
+            document["setup"], car=document.get("car"),
+            track=document.get("track", ""), profile=None,
+        ),
     }
     target.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", "utf-8")
     return bundle
