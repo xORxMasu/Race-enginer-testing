@@ -26,6 +26,7 @@ from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
 from iracing_setup_export import parse_export
+from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
@@ -726,7 +727,7 @@ refresh_diagnostics()
 
 
 def tick():
-    global latest, last_commit, last_try, count, track_metadata, track_split_info
+    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document
     global experiment_before, experiment_after, experiment_changes
     now = time.monotonic()
     try:
@@ -736,7 +737,6 @@ def tick():
                 ir.shutdown()
                 ir.startup()
         if ir.is_initialized and ir.is_connected:
-            global offline_document
             if offline_document is not None:
                 offline_document = None
                 garage_sheet_identity = None
