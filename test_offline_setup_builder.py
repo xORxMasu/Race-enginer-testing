@@ -126,6 +126,53 @@ class OfflineBuilderTests(unittest.TestCase):
         self.assertEqual(result["candidate_setup"], doc["setup"])
         self.assertFalse(result["changes"])
 
+    def test_live_candidate_checks_exact_car_track_and_session(self):
+        from offline_setup_builder import current_session_plan
+        profile = {
+            "car_id": "holden_vf_2014",
+            "track": "roadatlanta full",
+            "session_num": 7,
+            "session_open": True,
+            "verified_current_session": True,
+            "options": OPTIONS,
+        }
+        findings = [{
+            "setting": "Braking stability", "laps": 3, "votes": 3,
+            "signal": "Repeated entry corrections", "pct": 22,
+        }]
+        good = current_session_plan(
+            BASE, car=CAR, track="roadatlanta full", session_num=7,
+            profile=profile, findings=findings, in_garage=True, goal="stable"
+        )
+        self.assertTrue(good["live_profile_matched"])
+        self.assertEqual(good["changes"][0]["proposed"], "54.3%")
+        for track, session, in_garage in (
+            ("different track", 7, True),
+            ("roadatlanta full", 8, True),
+            ("roadatlanta full", 7, False),
+        ):
+            bad = current_session_plan(
+                BASE, car=CAR, track=track, session_num=session,
+                profile=profile, findings=findings, in_garage=in_garage,
+            )
+            self.assertFalse(bad["live_profile_matched"])
+            self.assertFalse(bad["changes"])
+
+    def test_two_lap_live_evidence_does_not_authorize_adjustment(self):
+        from offline_setup_builder import current_session_plan
+        profile = {
+            "car_id": "holden_vf_2014", "track": "roadatlanta full",
+            "session_num": 7, "session_open": True,
+            "verified_current_session": True, "options": OPTIONS,
+        }
+        bad = current_session_plan(
+            BASE, car=CAR, track="roadatlanta full", session_num=7,
+            profile=profile, findings=[{
+                "setting": "Braking stability", "laps": 2, "votes": 2,
+            }], in_garage=True
+        )
+        self.assertFalse(bad["changes"])
+
     def test_profile_json_can_be_read_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "options.json"
