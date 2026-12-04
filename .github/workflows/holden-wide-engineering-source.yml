@@ -1,0 +1,17 @@
+name: Offline wide setup engineering source snapshot
+on:
+  push:
+    branches: [feature/holden-automatic-one-step-coach]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive current development app source
+        run: zip -qr race-engineer-original-main.zip . -x '.git/*' '*.ibt' '*.sqlite3' 'baseline.htm'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Holden-Wide-Engineering-Source-Baseline
+          path: race-engineer-original-main.zip
