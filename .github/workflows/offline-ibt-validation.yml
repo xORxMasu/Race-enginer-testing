@@ -1,0 +1,24 @@
+name: Offline IBT Engineering Validation
+on:
+  push:
+    branches: [feature/holden-real-ibt-engineering]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install free runtime dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile all Python source
+        run: python -m compileall -q .
+      - name: Run all engineering and regression tests
+        run: python -m unittest discover -v
+      - name: Run actual GUI smoke test offline
+        run: python main.py
+        env:
+          RACE_ENGINEER_UI_SMOKE: '1'
