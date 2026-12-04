@@ -516,6 +516,8 @@ def readable_engineering_report(report):
         "Off-track what-if trials: " + str(len(report["what_if_trials"])),
         "No estimated lap-time gain; no native .sto output.",
     ])
+    if report.get("parameter_error"):
+        lines.append(report["parameter_error"])
     if report["what_if_trials"]:
         first = report["what_if_trials"][0]
         lines.append(
