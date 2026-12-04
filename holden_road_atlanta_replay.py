@@ -80,7 +80,7 @@ def frame(lap, index, frame_count, session_start, duration, last_lap):
 
     values = {
         "SessionNum": SESSION, "Lap": lap, "LapDistPct": pct,
-        "SessionTime": session_start + index * duration / frame_count,
+        "SessionTime": session_start + index * duration / (round(duration * SAMPLE_HZ)),
         "LapLastLapTime": last_lap,
         "IsOnTrack": True, "IsOnTrackCar": True, "OnPitRoad": False,
         "PlayerTrackSurface": 3, "PlayerCarMyIncidentCount": 0,
