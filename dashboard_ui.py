@@ -136,6 +136,7 @@ class Dashboard:
         self.on_units_change = None
         self.on_setup_mode_change = None
         self.on_import_setup = None
+        self.on_export_control_audit = None
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
         self.side_buttons = {}
@@ -497,6 +498,15 @@ class Dashboard:
             compact=True,
         )
         self.import_setup_button.pack(side="right", padx=(0, 12), pady=5)
+        self.export_audit_button = action_button(
+            hero, "Export Garage Audit",
+            command=lambda: (
+                self.on_export_control_audit()
+                if self.on_export_control_audit else None
+            ),
+            compact=True,
+        )
+        self.export_audit_button.pack(side="right", padx=(0, 9), pady=5)
         mklabel(modes, "MODE", 9, MUTED, bg=SURFACE,
                 bold=True).pack(side="left", padx=(13, 8))
         self.mode_buttons = {}
@@ -716,6 +726,9 @@ class Dashboard:
 
     def set_import_setup_callback(self, callback):
         self.on_import_setup = callback
+
+    def set_export_control_audit_callback(self, callback):
+        self.on_export_control_audit = callback
 
     def render_dynamics(self, report):
         self.dynamics_text.configure(state="normal")
