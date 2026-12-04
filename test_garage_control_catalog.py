@@ -64,7 +64,7 @@ class GarageCatalogTests(unittest.TestCase):
         self.assertEqual(result["verified_controls"], 0)
 
     def test_two_exports_are_observations_not_inferred_click_ranges(self):
-        other = parse_export(SYNTHETIC.replace("743 lbs/in", "760 lbs/in"))
+        other = parse_export(SYNTHETIC.replace("743 lbs/in", "760 lbs/in", 1))
         observed = compare_export_catalogs(
             self.catalog, catalog_setup(
                 other["setup"], car=other["car"], track=other["track"],
