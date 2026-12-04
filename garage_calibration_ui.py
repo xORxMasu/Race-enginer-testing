@@ -10,7 +10,7 @@ from tkinter import ttk, messagebox
 from advanced_setup_diagnosis import ISSUE_TO_EXPERIMENT, verified_numeric_trial_previews
 from garage_calibration import (
     DIRECTION_CHOICES, LiveGarageCalibration,
-    control_choices, load_runtime_profile, merge_capture, save_profile,
+    control_choices, display_for_units, load_runtime_profile, merge_capture, save_profile,
 )
 
 FRIENDLY_ISSUES = {
@@ -32,14 +32,16 @@ FRIENDLY_ISSUES = {
 class CalibrationWizard:
     """One instance can remain open while the iRacing garage receives clicks."""
     def __init__(self, root, *, snapshot_provider, profile_path, runtime_id,
-                 on_trial=None, on_save=None):
+                 on_trial=None, on_save=None, unit_system_provider=None):
         self.provider = snapshot_provider
+        self.unit_system_provider = unit_system_provider
         self.profile_path = profile_path
         self.capture = LiveGarageCalibration(runtime_id=runtime_id)
         self.on_trial = on_trial
         self.on_save = on_save
         self.controls = []
         self.selected = tk.StringVar(master=root)
+        self.pressure_units = tk.StringVar(master=root, value="Auto (iRacing)")
         self.mapping = tk.StringVar(master=root, value="")
         self.issue = tk.StringVar(master=root)
         self.one_click = tk.BooleanVar(master=root, value=False)
@@ -86,7 +88,23 @@ class CalibrationWizard:
         ttk.Button(choices, text="Refresh", command=self.refresh_controls).pack(side="left")
         self.current_info = self._label(shell, "Connect to iRacing, enter the garage.",
                                         color="#c8cbda")
-        self.current_info.pack(fill="x", pady=(0, 10))
+        self.current_info.pack(fill="x", pady=(0, 5))
+        unit_row = tk.Frame(shell, bg="#10101c")
+        unit_row.pack(fill="x", pady=(0, 9))
+        self._label(unit_row, "Garage pressure display:", size=9,
+                    color="#c8cbda").pack(side="left", padx=(0, 9))
+        unit_box = ttk.Combobox(
+            unit_row, textvariable=self.pressure_units,
+            values=("Auto (iRacing)", "PSI", "kPa"),
+            state="readonly", width=17,
+        )
+        unit_box.pack(side="left")
+        unit_box.bind("<<ComboboxSelected>>",
+                      lambda _event: self.refresh_controls())
+        self._label(
+            unit_row, "Display only; validation uses exact live SDK values.",
+            size=9, color="#b9afce",
+        ).pack(side="left", padx=(10, 0))
 
         self._label(shell, "2 — Capture starting value, then make ONE click in iRacing",
                     bold=True).pack(fill="x", pady=(0, 6))
@@ -162,18 +180,48 @@ class CalibrationWizard:
             raise ValueError("Go to the actual iRacing garage, not the track.")
         return snapshot
 
+    def _display_system(self, snapshot=None):
+        choice = self.pressure_units.get()
+        if choice == "PSI":
+            return "US"
+        if choice == "kPa":
+            return "Metric"
+        if snapshot is None:
+            try:
+                snapshot = self.provider()
+            except (OSError, ValueError, TypeError, KeyError):
+                snapshot = {}
+        code = snapshot.get("display_units") if isinstance(snapshot, dict) else None
+        # iRacing SDK DisplayUnits: 0 = English/PSI, 1 = Metric/kPa.
+        if not isinstance(code, bool) and code in (0, 1):
+            return "Metric" if code == 1 else "US"
+        if callable(self.unit_system_provider):
+            return "US" if self.unit_system_provider() == "US" else "Metric"
+        return "Metric"
+
+    def _display_value(self, value, snapshot=None):
+        return display_for_units(value, self._display_system(snapshot))
+
     def refresh_controls(self):
+        previous = next((x["path"] for x in self.controls
+                         if x["label"] == self.selected.get()), None)
         try:
             snapshot = self._snapshot()
             self.controls = control_choices(snapshot["setup"],
                                             car=snapshot["car"], track=snapshot["track"])
+            for control in self.controls:
+                control["label"] = (
+                    " › ".join(control["path"]) + "   [" +
+                    self._display_value(control["value"], snapshot) + "]"
+                )
         except (ValueError, TypeError, KeyError) as exc:
             self.controls = []
             self.current_info.configure(text=str(exc))
         labels = [x["label"] for x in self.controls]
-        old = self.selected.get()
+        selected = next((x["label"] for x in self.controls
+                         if x["path"] == previous), labels[0] if labels else "")
         self.control_box.configure(values=labels)
-        self.selected.set(old if old in labels else labels[0] if labels else "")
+        self.selected.set(selected)
         self._field_selected()
 
     def _chosen(self):
@@ -191,7 +239,7 @@ class CalibrationWizard:
             self.mapping.set("")
             return
         self.current_info.configure(
-            text="Actual imported SDK value: " + item["value"] +
+            text="Live garage reading: " + self._display_value(item["value"]) +
             "   |   Family: " + str(item["family"]) +
             "   |   Not yet independently verified editable."
         )
@@ -216,7 +264,7 @@ class CalibrationWizard:
             self.restored.set(False)
             self.result.configure(
                 text=("Started: " + " › ".join(report["path"]) +
-                      " = " + report["current"] +
+                      " = " + self._display_value(report["current"]) +
                       ". Make ONE click in iRacing, then press B."),
                 fg="#b6d5ff",
             )
@@ -228,8 +276,8 @@ class CalibrationWizard:
                 self._snapshot(), user_attests_one_click=self.one_click.get()
             )
             self.result.configure(
-                text="Observed " + report["current"] + " → " +
-                     report["observed_one_click"] +
+                text="Observed " + self._display_value(report["current"]) + " → " +
+                     self._display_value(report["observed_one_click"]) +
                      ". RESTORE original in iRacing, then press C.",
                 fg="#b6d5ff",
             )
@@ -239,7 +287,7 @@ class CalibrationWizard:
         def action():
             report = self.capture.confirm_restored(self._snapshot())
             self.result.configure(
-                text="SDK confirms restoration to " + report["restored"] +
+                text="SDK confirms restoration to " + self._display_value(report["restored"]) +
                      ". Confirm restoration and save this witnessed pair of options.",
                 fg="#b6d5ff",
             )
