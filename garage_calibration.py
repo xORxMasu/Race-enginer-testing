@@ -59,7 +59,7 @@ def numeric(value):
         return None
     # Preserve symbols such as % and quote inches; normalization otherwise
     # makes an unsupported unitless number look compatible with 53.9%.
-    return number, re.sub(r"\\s+", "", m.group(2).casefold())
+    return number, re.sub(r"\s+", "", m.group(2).casefold())
 
 def _identity(snapshot):
     if not isinstance(snapshot, dict) or not snapshot.get("connected"):
