@@ -10,6 +10,14 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## New: Admin / Data (v0.9.8-beta)
+
+Open **Admin / Data** in the sidebar and click **Scan iRacing Folders**. Race Engineer indexes saved telemetry (.ibt), setup files (.sto), garage exports (.htm), local lap history, and any connected SDK fields without a paid subscription. **Collect Latest Holden Data** tries to import the newest completed matching Holden/Road Atlanta garage export and telemetry recording. **Export Redacted Report** creates a privacy-safe diagnostic JSON (no raw recordings, names, or full paths).
+
+When iRacing is connected, applied changes to CarSetup are now saved locally with their actual before/after field values, making it possible to compare future laps with specific setup revisions. No automatic garage writes or made-up legal adjustment options are provided.
+
+Documentation: [Admin data collection](docs/ADMIN_LOCAL_COLLECTION.md).
+
 ## Current scope
 
 - Live iRacing telemetry and repeatable corner-event observations.
