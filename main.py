@@ -22,6 +22,7 @@ from driver_analysis import driver_report
 from track_guide import guide_data, guide_report
 from garage_sheet import suggested_rows, summarize_sheet, flatten_setup
 from setup_tracking import SetupTracker
+from setup_change_archive import create_archive_table, archive_change
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
@@ -51,6 +52,7 @@ db.execute(
     "CREATE TABLE IF NOT EXISTS setup_reviews "
     "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
 )
+create_archive_table(db)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -1244,6 +1246,16 @@ def tick():
                 setup_car, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
+                # Save exact before/after CarSetup readings to the local DB.
+                # These are observed SDK values, not proof of a legal garage
+                # click or any lap-time improvement.
+                archive_change(
+                    db, car=setup_car, track=location,
+                    session=vals.get("SessionNum"),
+                    revision=setup_tracker.revision,
+                    changes=setup_tracker.changes,
+                )
+                db.commit()
                 experiment_before = list(analyzer.recent)
                 experiment_after = []
                 experiment_changes = setup_tracker.changes
