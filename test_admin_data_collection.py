@@ -19,7 +19,7 @@ class AdminCollectorTests(unittest.TestCase):
         (self.root / "telemetry").mkdir(parents=True)
         (self.root / "setups" / "v8supercars holden2014").mkdir(parents=True)
         self.local = self.home / "AppData" / "RaceEngineer"
-        self.local.mkdir()
+        self.local.mkdir(parents=True)
         (self.root / "telemetry" / "private-driver-name_roadatlanta.ibt").write_bytes(b"X"*200)
         (self.root / "setups" / "v8supercars holden2014" / "race.sto").write_bytes(b"not-a-public-format")
         (self.root / "setups" / "v8supercars holden2014" / "garage.htm").write_text("html")
