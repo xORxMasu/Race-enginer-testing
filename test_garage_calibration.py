@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from garage_calibration import (
-    LiveGarageCalibration, control_choices, load_runtime_profile,
+    LiveGarageCalibration, control_choices, display_for_units, load_runtime_profile,
     merge_capture, numeric, save_profile,
 )
 from advanced_setup_diagnosis import verified_numeric_trial_previews
@@ -24,7 +24,7 @@ BASE = {
         "RightFront": {"Camber": "-4.5 deg", "CornerWeight": "855 lbs"},
         "LeftRear": {"ToeIn": "+0.039 \""},
     },
-    "Tires": {"LeftFront": {"LastHotPressure": "24.0 psi"}},
+    "Tires": {"LeftFront": {"LastHotPressure": "24.0 psi", "ColdPressure": "160 kPa"}},
 }
 PATH = ("Chassis", "Front", "BrakePressureBias")
 def snapshot(setup=BASE, *, car=CAR, track=TRACK, num=9, garage=True, connected=True):
@@ -86,6 +86,50 @@ class GarageCalibrationTests(unittest.TestCase):
                         snapshot(adjusted(PATH,value)),
                         user_attests_one_click=True,
                     )
+
+    def test_pressure_calibration_works_with_either_consistent_unit(self):
+        path = ("Tires", "LeftFront", "ColdPressure")
+        for before, after in (("160 kPa", "162 kPa"), ("23.2 psi", "23.5 psi")):
+            with self.subTest(units=before.split()[-1]):
+                self.cal.start(snapshot(adjusted(path, before)), path)
+                observed = self.cal.observe_one_click(
+                    snapshot(adjusted(path, after)), user_attests_one_click=True,
+                )
+                self.assertEqual(observed["observed_one_click"], after)
+                self.cal.confirm_restored(snapshot(adjusted(path, before)))
+                saved = self.cal.complete(
+                    physical_direction="numeric_increase_pressure",
+                    user_attests_restored=True,
+                )
+                self.assertEqual(saved["entry"]["values"], [before, after])
+                self.assertEqual(saved["entry"]["current_at_capture"], before)
+
+    def test_pressure_unit_switch_during_capture_is_not_a_proven_one_click(self):
+        path = ("Tires", "LeftFront", "ColdPressure")
+        self.cal.start(snapshot(), path)
+        with self.assertRaisesRegex(ValueError, "reading changed units"):
+            self.cal.observe_one_click(
+                snapshot(adjusted(path, "23.5 psi")),
+                user_attests_one_click=True,
+            )
+
+    def test_pressure_display_does_not_mutate_validated_sdk_values(self):
+        self.assertEqual(display_for_units("160 kPa", "US"),
+                         "23.2 psi (SDK: 160 kPa)")
+        self.assertEqual(display_for_units("23.2 psi", "Metric"),
+                         "159.9 kPa (SDK: 23.2 psi)")
+        self.assertEqual(display_for_units("23.2 psi", "US"), "23.2 psi")
+        self.assertEqual(display_for_units("53.9%", "US"), "53.9%")
+
+    def test_restore_allows_same_number_reformatted_not_unit_switched(self):
+        path = ("Tires", "LeftFront", "ColdPressure")
+        self.cal.start(snapshot(), path)
+        self.cal.observe_one_click(
+            snapshot(adjusted(path, "162 kPa")), user_attests_one_click=True
+        )
+        self.assertTrue(self.cal.confirm_restored(
+            snapshot(adjusted(path, "160.0 kPa"))
+        )["ready_to_attest"])
 
     def test_rejects_second_independent_control_change(self):
         self.cal.start(snapshot(), PATH)
