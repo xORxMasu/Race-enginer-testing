@@ -24,6 +24,7 @@ from garage_sheet import suggested_rows, summarize_sheet
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
+from offline_setup_builder import current_session_plan, load_legal_profile
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
@@ -438,12 +439,48 @@ def refresh_setup_results():
     ))
 
 
+def build_live_candidate():
+    """Build the current legal candidate or baseline without requiring a stint.
+
+    A local garage options profile is opt-in. Without one, the Build Setup
+    mode still provides a complete baseline and tells the user what's missing.
+    """
+    if setup_plan.mode != "Build Setup" or not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    profile_file = ROOT / "garage_legal_options.json"
+    try:
+        profile = load_legal_profile(profile_file) if profile_file.is_file() else {}
+    except (OSError, ValueError, TypeError):
+        profile = {}
+    telemetry = latest.get("telemetry") or {}
+    findings, _ = corner_analyzer.findings()
+    return current_session_plan(
+        latest["setup"], car=latest.get("car_path") or latest.get("car"),
+        track=latest.get("track"), session_num=telemetry.get("SessionNum"),
+        goal="balanced", session_type="race", profile=profile,
+        findings=findings,
+        in_garage=telemetry.get("IsOnTrack") is not True,
+    )
+
+
 def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     live_findings, _ = corner_analyzer.findings()
     findings = setup_plan.findings(live_findings)
     groups = setup_plan.rows(latest.get("setup") if latest else None, live_findings)
+    builder = build_live_candidate()
+    if builder and builder.get("changes"):
+        for change in builder["changes"]:
+            for section in groups.values():
+                for row in section:
+                    if tuple(row["path"]) == tuple(change["path"]):
+                        row["suggested"] = change["proposed"]
+                        row["reason"] = (
+                            "Verified adjacent garage option; engineering trial only. "
+                            + change["reason"] + " Compare real laps before keeping."
+                        )
+                        row["provisional"] = True
     ui.update_recommendation(findings, name, current_track, groups)
     ui.plan_status.configure(text=setup_plan.note)
     ui.next_setup_button.configure(
@@ -568,6 +605,34 @@ def refresh_smart_advisor():
         corner_analyzer, setup_plan,
     )
     ui.plan_status.configure(text=live_status + "\n" + setup_plan.note)
+    if setup_plan.mode == "Build Setup" and latest and isinstance(latest.get("setup"), dict):
+        builder = build_live_candidate()
+        if builder:
+            msg = (
+                "OFFLINE BUILD ENGINE — " + builder["status"].replace("_", " ") +
+                "\nCurrent baseline preserved: " +
+                str(len(list(__import__("garage_sheet").flatten_setup(builder["baseline"])))) +
+                " garage fields; verified editable controls: " +
+                str(builder["verified_controls"]) +
+                "."
+            )
+            ui.plan_status.configure(text=live_status + "\n" + msg)
+            if builder["changes"]:
+                change = builder["changes"][0]
+                ui.changes_value.configure(
+                    text="LEGAL TEST CANDIDATE — " + " / ".join(change["path"]) +
+                    "\nCURRENT " + change["current"] + "  →  PROPOSED " + change["proposed"]
+                )
+                ui.expected_value.configure(
+                    text=change["reason"] + "\nOnly one controlled change; "
+                    "test it in iRacing before accepting it as an improvement."
+                )
+            elif not selected:
+                ui.changes_value.configure(
+                    text="BASELINE READY — no unverified numerical changes. "
+                    "To generate exact candidates, add current-session verified "
+                    "garage control options."
+                )
     if not selected:
         ui.goal_value.configure(text=live_status)
         # Show real sensor calculations directly in the visible Setup Engineer
