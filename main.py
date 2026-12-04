@@ -941,6 +941,38 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             assert ui.plan_status.cget("text"), "Live setup status is not visible"
             assert ui.goal_value.cget("text"), "Live coaching card is empty"
             refresh_garage_sheet(force=True)
+            # Test the real Import .htm button on Windows without opening a
+            # native file dialog or depending on the user's local iRacing files.
+            import tempfile
+            synthetic = (
+                '<html><head><meta name="GENERATOR" content="iRacing.com Simulator">'
+                '</head><body>'
+                '<h2>iRacing.com Motorsport Simulations<br>'
+                'v8supercars holden2014 setup: smoke<br>track: roadatlanta full</h2>'
+                '<h2><u>LEFT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
+                '<h2><u>RIGHT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
+                '<h2><u>FRONT:</u></h2>Brake pressure bias:<u>53.9%</u><br>'
+                '<h2><u>LEFT FRONT:</u></h2>Spring rate:<u>743 lbs/in</u><br>'
+                '<h2><u>RIGHT FRONT:</u></h2>Spring rate:<u>743 lbs/in</u><br>'
+                '<h2><u>REAR:</u></h2>Wing setting:<u>22.5 deg</u><br>'
+                '</body></html>'
+            )
+            with tempfile.TemporaryDirectory() as testdir:
+                testfile = Path(testdir) / "test-baseline.htm"
+                testfile.write_text(synthetic, encoding="utf-8")
+                choose = filedialog.askopenfilename
+                filedialog.askopenfilename = lambda **_kwargs: str(testfile)
+                try:
+                    ui.import_setup_button.invoke()
+                finally:
+                    filedialog.askopenfilename = choose
+                assert offline_document is not None, "Offline import was not activated"
+                assert latest.get("setup", {}).get("Chassis", {}).get(
+                    "LeftFront", {}
+                ).get("SpringRate") == "743 lbs/in", "Imported spring rate missing"
+                assert "garage values" in ui.setup_sheet_status.cget("text"), (
+                    "Imported garage fields were not shown"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)
