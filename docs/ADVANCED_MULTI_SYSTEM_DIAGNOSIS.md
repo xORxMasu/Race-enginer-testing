@@ -94,3 +94,8 @@ No test predicts a lap-time gain, exact damper-force change or optimal grip.
 
 Run `python -m unittest discover -v` to test the synthetic constraints.
 The private user recordings are *not* uploaded to GitHub or CI.
+
+**Development state:** The multi-system observations are wired into offline replay
+and the visible Setup Engineer. The broader numeric generator is a tested
+Python API, not yet a finished Admin control-capture wizard or a released
+one-click garage optimizer. The installed v0.9.8-beta remains unchanged.
