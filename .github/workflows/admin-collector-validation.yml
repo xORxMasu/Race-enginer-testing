@@ -1,0 +1,24 @@
+name: Admin Local Collector Validation
+on:
+  push:
+    branches: [feature/admin-local-data-collector]
+permissions:
+  contents: read
+jobs:
+  windows-validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime
+        run: python -m pip install -r requirements.txt
+      - name: Compile every module
+        run: python -m compileall -q .
+      - name: Run entire regression suite
+        run: python -m unittest discover -v
+      - name: Smoke test the native Windows interface and Admin scan
+        run: python main.py
+        env:
+          RACE_ENGINEER_UI_SMOKE: '1'
