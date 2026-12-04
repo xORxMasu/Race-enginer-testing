@@ -560,25 +560,41 @@ def build_engineering_preview():
         return None
     profile = {}
     parameters = None
+    warning = None
     profile_file = ROOT / "garage_legal_options.json"
     parameter_file = ROOT / "vehicle_parameters.json"
     try:
         if profile_file.is_file():
             profile = load_legal_profile(profile_file)
+    except (OSError, ValueError, TypeError) as exc:
+        warning = "Garage options profile ignored: " + str(exc)
+    try:
         if parameter_file.is_file():
             parameters = load_legal_profile(parameter_file)
-    except (OSError, ValueError, TypeError):
-        profile = {}
-        parameters = None
+    except (OSError, ValueError, TypeError) as exc:
+        warning = "Vehicle parameter file ignored: " + str(exc)
     observations, _note = corner_analyzer.findings()
-    return what_if_trials(
-        latest["setup"],
+    args = dict(
         car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track") or "",
         profile=profile, goal=ui.engineering_goal.get(),
         handling_topics=(observations if offline_document is None else ()),
-        vehicle_parameters=parameters,
     )
+    try:
+        result = what_if_trials(
+            latest["setup"], vehicle_parameters=parameters, **args
+        )
+    except (ValueError, TypeError) as exc:
+        # A malformed local model must not break the garage UI or block a
+        # baseline inspection. Report the problem and skip its calculations.
+        result = what_if_trials(
+            latest["setup"], vehicle_parameters=None, **args
+        )
+        warning = "Vehicle model rejected: " + str(exc)
+    if warning:
+        result["parameter_error"] = warning
+        result["warnings"].append(warning)
+    return result
 
 
 def build_live_candidate():
