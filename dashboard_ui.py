@@ -135,6 +135,7 @@ class Dashboard:
         self.units = tk.StringVar(master=root, value="Metric")
         self.on_units_change = None
         self.on_setup_mode_change = None
+        self.on_import_setup = None
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
         self.side_buttons = {}
@@ -490,6 +491,12 @@ class Dashboard:
         modes = tk.Frame(hero, bg=SURFACE, highlightthickness=1,
                          highlightbackground=BORDER)
         modes.pack(side="right")
+        self.import_setup_button = action_button(
+            hero, "Import .htm Setup",
+            command=lambda: self.on_import_setup() if self.on_import_setup else None,
+            compact=True,
+        )
+        self.import_setup_button.pack(side="right", padx=(0, 12), pady=5)
         mklabel(modes, "MODE", 9, MUTED, bg=SURFACE,
                 bold=True).pack(side="left", padx=(13, 8))
         self.mode_buttons = {}
@@ -706,6 +713,9 @@ class Dashboard:
 
     def set_setup_mode_callback(self, callback):
         self.on_setup_mode_change = callback
+
+    def set_import_setup_callback(self, callback):
+        self.on_import_setup = callback
 
     def render_dynamics(self, report):
         self.dynamics_text.configure(state="normal")

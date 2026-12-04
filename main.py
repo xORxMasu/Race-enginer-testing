@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import irsdk
 from lap_analysis import LapAnalyzer
@@ -20,17 +20,20 @@ from auto_corner import CornerAnalyzer
 from car_dynamics import DynamicsAnalyzer, OPTIONAL_CHANNELS
 from driver_analysis import driver_report
 from track_guide import guide_data, guide_report
-from garage_sheet import suggested_rows, summarize_sheet
+from garage_sheet import suggested_rows, summarize_sheet, flatten_setup
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
+from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
+from iracing_setup_export import parse_export
+from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.3-beta"
+VERSION = "0.9.4-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -97,6 +100,7 @@ unit_system = load_units()
 record = False
 session = ""
 latest = {}
+offline_document = None
 last_commit = 0
 last_try = 0
 count = 0
@@ -427,6 +431,53 @@ def change_setup_mode(mode):
 ui.set_setup_mode_callback(change_setup_mode)
 
 
+def import_offline_setup():
+    """Open actual iRacing exported HTML in the existing setup screen."""
+    global latest, offline_document, garage_sheet_identity
+    if ir.is_initialized and ir.is_connected:
+        messagebox.showinfo(
+            "Live iRacing session",
+            "Disconnect from the live session before importing an offline baseline."
+        )
+        return
+    path = filedialog.askopenfilename(
+        title="Import iRacing garage setup export",
+        filetypes=[("iRacing garage HTML", "*.htm *.html"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    try:
+        document = parse_export(Path(path).read_bytes())
+    except (OSError, UnicodeError, ValueError) as exc:
+        messagebox.showerror("Cannot import garage export", str(exc))
+        return
+    if car_id(document["car"]) is None:
+        messagebox.showwarning(
+            "Unsupported car",
+            "This builder currently targets the 2014 Holden VF and 2014 Ford FG."
+        )
+        return
+    offline_document = document
+    latest = {
+        "car": document["car"], "car_path": document["car"],
+        "track": document["track"], "setup": document["setup"],
+        "telemetry": {}, "available_variables": [],
+    }
+    garage_sheet_identity = None
+    setup_plan.reset_identity((document["car"], document["track"], "offline"))
+    if setup_plan.mode != "Build Setup":
+        setup_plan.set_mode("Build Setup")
+        ui.setup_approach.set("Build Setup")
+    refresh_setup()
+    refresh_smart_advisor()
+    ui.show_page("Setup Engineer")
+    ui.show_sheet("Garage Setup")
+    status.configure(text="Offline garage baseline imported", fg="#86efac")
+
+
+ui.set_import_setup_callback(import_offline_setup)
+
+
 def refresh_dynamics():
     ui.render_dynamics(dynamics_analyzer.report(setup_plan.mode))
 
@@ -438,12 +489,56 @@ def refresh_setup_results():
     ))
 
 
+def build_live_candidate():
+    """Build the current legal candidate or baseline without requiring a stint.
+
+    A local garage options profile is opt-in. Without one, the Build Setup
+    mode still provides a complete baseline and tells the user what's missing.
+    """
+    if setup_plan.mode != "Build Setup" or not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    if offline_document is not None:
+        report = build_from_export(
+            offline_document, goal="balanced", session_type="race",
+            options=(), open_setup=False,
+        )
+        if report["car_supported"]:
+            report["status"] = "offline_baseline_loaded"
+        return report
+    profile_file = ROOT / "garage_legal_options.json"
+    try:
+        profile = load_legal_profile(profile_file) if profile_file.is_file() else {}
+    except (OSError, ValueError, TypeError):
+        profile = {}
+    telemetry = latest.get("telemetry") or {}
+    findings, _ = corner_analyzer.findings()
+    return current_session_plan(
+        latest["setup"], car=latest.get("car_path") or latest.get("car"),
+        track=latest.get("track"), session_num=telemetry.get("SessionNum"),
+        goal="balanced", session_type="race", profile=profile,
+        findings=findings,
+        in_garage=telemetry.get("IsOnTrack") is not True,
+    )
+
+
 def refresh_setup(*_args):
     name = latest.get("car") if latest else None
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     live_findings, _ = corner_analyzer.findings()
     findings = setup_plan.findings(live_findings)
     groups = setup_plan.rows(latest.get("setup") if latest else None, live_findings)
+    builder = build_live_candidate()
+    if builder and builder.get("changes"):
+        for change in builder["changes"]:
+            for section in groups.values():
+                for row in section:
+                    if tuple(row["path"]) == tuple(change["path"]):
+                        row["suggested"] = change["proposed"]
+                        row["reason"] = (
+                            "Verified adjacent garage option; engineering trial only. "
+                            + change["reason"] + " Compare real laps before keeping."
+                        )
+                        row["provisional"] = True
     ui.update_recommendation(findings, name, current_track, groups)
     ui.plan_status.configure(text=setup_plan.note)
     ui.next_setup_button.configure(
@@ -568,6 +663,34 @@ def refresh_smart_advisor():
         corner_analyzer, setup_plan,
     )
     ui.plan_status.configure(text=live_status + "\n" + setup_plan.note)
+    if setup_plan.mode == "Build Setup" and latest and isinstance(latest.get("setup"), dict):
+        builder = build_live_candidate()
+        if builder:
+            msg = (
+                "OFFLINE BUILD ENGINE — " + builder["status"].replace("_", " ") +
+                "\nCurrent baseline preserved: " +
+                str(len(list(flatten_setup(builder["baseline"])))) +
+                " garage fields; verified editable controls: " +
+                str(builder["verified_controls"]) +
+                "."
+            )
+            ui.plan_status.configure(text=live_status + "\n" + msg)
+            if builder["changes"]:
+                change = builder["changes"][0]
+                ui.changes_value.configure(
+                    text="LEGAL TEST CANDIDATE — " + " / ".join(change["path"]) +
+                    "\nCURRENT " + change["current"] + "  →  PROPOSED " + change["proposed"]
+                )
+                ui.expected_value.configure(
+                    text=change["reason"] + "\nOnly one controlled change; "
+                    "test it in iRacing before accepting it as an improvement."
+                )
+            elif not selected:
+                ui.changes_value.configure(
+                    text="BASELINE READY — no unverified numerical changes. "
+                    "To generate exact candidates, add current-session verified "
+                    "garage control options."
+                )
     if not selected:
         ui.goal_value.configure(text=live_status)
         # Show real sensor calculations directly in the visible Setup Engineer
@@ -604,7 +727,7 @@ refresh_diagnostics()
 
 
 def tick():
-    global latest, last_commit, last_try, count, track_metadata, track_split_info
+    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document
     global experiment_before, experiment_after, experiment_changes
     now = time.monotonic()
     try:
@@ -614,6 +737,9 @@ def tick():
                 ir.shutdown()
                 ir.startup()
         if ir.is_initialized and ir.is_connected:
+            if offline_document is not None:
+                offline_document = None
+                garage_sheet_identity = None
             ir.freeze_var_buffer_latest()
             try:
                 driver_info = read("DriverInfo") or {}
@@ -741,10 +867,18 @@ def tick():
             analyzer.reset()
             position_analyzer.reset()
             corner_analyzer.reset()
-            status.configure(text="Waiting for iRacing...", fg="#c084fc")
-            ui.sidebar_session.configure(text="Waiting for iRacing\nTelemetry is local")
-            car.configure(text="Car: —")
-            track.configure(text="Track: —")
+            status.configure(
+                text="Offline garage baseline loaded" if offline_document else "Waiting for iRacing...",
+                fg="#86efac" if offline_document else "#c084fc",
+            )
+            ui.sidebar_session.configure(
+                text=("Offline setup\n" + str(latest.get("track", "")))
+                if offline_document else "Waiting for iRacing\nTelemetry is local"
+            )
+            car.configure(text="Car: " + str(latest.get("car", "—"))
+                          if offline_document else "Car: —")
+            track.configure(text="Track: " + str(latest.get("track", "—"))
+                            if offline_document else "Track: —")
             metrics.configure(text="")
             controls.configure(text="")
         info.configure(text=f'Local recording: {"ON" if record else "OFF"} | {count} samples • Team sync disabled')
@@ -807,6 +941,38 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             assert ui.plan_status.cget("text"), "Live setup status is not visible"
             assert ui.goal_value.cget("text"), "Live coaching card is empty"
             refresh_garage_sheet(force=True)
+            # Test the real Import .htm button on Windows without opening a
+            # native file dialog or depending on the user's local iRacing files.
+            import tempfile
+            synthetic = (
+                '<html><head><meta name="GENERATOR" content="iRacing.com Simulator">'
+                '</head><body>'
+                '<h2>iRacing.com Motorsport Simulations<br>\n'
+                'v8supercars holden2014 setup: smoke<br>\ntrack: roadatlanta full</h2>'
+                '<h2><u>LEFT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
+                '<h2><u>RIGHT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
+                '<h2><u>FRONT:</u></h2>Brake pressure bias:<u>53.9%</u><br>'
+                '<h2><u>LEFT FRONT:</u></h2>Spring rate:<u>743 lbs/in</u><br>'
+                '<h2><u>RIGHT FRONT:</u></h2>Spring rate:<u>743 lbs/in</u><br>'
+                '<h2><u>REAR:</u></h2>Wing setting:<u>22.5 deg</u><br>'
+                '</body></html>'
+            )
+            with tempfile.TemporaryDirectory() as testdir:
+                testfile = Path(testdir) / "test-baseline.htm"
+                testfile.write_text(synthetic, encoding="utf-8")
+                choose = filedialog.askopenfilename
+                filedialog.askopenfilename = lambda **_kwargs: str(testfile)
+                try:
+                    ui.import_setup_button.invoke()
+                finally:
+                    filedialog.askopenfilename = choose
+                assert offline_document is not None, "Offline import was not activated"
+                assert latest.get("setup", {}).get("Chassis", {}).get(
+                    "LeftFront", {}
+                ).get("SpringRate") == "743 lbs/in", "Imported spring rate missing"
+                assert "garage values" in ui.setup_sheet_status.cget("text"), (
+                    "Imported garage fields were not shown"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)
