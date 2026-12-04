@@ -750,6 +750,29 @@ def refresh_setup(*_args):
                         )
                         row["provisional"] = True
     ui.update_recommendation(findings, name, current_track, groups)
+    # The primary garage guide must use the first ranked ACTUAL IBT topic,
+    # rather than whichever grouped garage section happens to render first.
+    if offline_document and offline_replay_data:
+        candidate = next((item for item in offline_replay_data.get("garage_review", ())
+                          if item.get("garage_field_exists")), None)
+        if candidate:
+            ui.garage_guide_title.configure(
+                text=candidate["topic"] + " — PRELIMINARY IBT REVIEW"
+            )
+            ui.garage_guide_path.configure(
+                text="IRACING GARAGE LOCATION\n" +
+                "  ›  ".join(candidate["garage_path"])
+            )
+            ui.garage_guide_values.configure(
+                text="CURRENT   " + str(candidate["current_value"]) +
+                "\nSUGGESTED   Inspect only — not a legal click"
+            )
+            ui.garage_guide_steps.configure(
+                text="Observed on " + str(candidate["votes"]) + "/" +
+                str(candidate["observed_laps"]) + " clean recorded laps.\n\n" +
+                candidate["experimental_direction"] + ".\n\n" +
+                "NOT YET A VERIFIED HANDLING CAUSE OR LEGAL NUMERIC SETTING."
+            )
     ui.plan_status.configure(text=setup_plan.note)
     ui.next_setup_button.configure(
         state="normal" if (
@@ -1159,7 +1182,11 @@ def tick():
             position_analyzer.reset()
             corner_analyzer.reset()
             status.configure(
-                text="Offline garage baseline loaded" if offline_document else "Waiting for iRacing...",
+                text=("Actual recorded IBT replay: " +
+                      str(len(offline_replay_data["recording_full_laps"])) +
+                      " full laps") if offline_replay_data else
+                     "Offline garage baseline loaded" if offline_document
+                     else "Waiting for iRacing...",
                 fg="#86efac" if offline_document else "#c084fc",
             )
             ui.sidebar_session.configure(
