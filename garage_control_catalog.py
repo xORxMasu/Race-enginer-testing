@@ -46,9 +46,11 @@ CONTROL_FAMILIES = {
     "Brake bias": ("brakepressurebias", "brakebias", "brakebalance"),
     "Wing": ("wingsetting", "wingangle", "rearwing"),
     "Differential": ("diffpreload", "differentialpreload"),
-    "Gear selection": ("dropgear", "gearpair"),
+    "Gear selection": ("dropgear", "gearpair", "dropgeararatio", "dropgearbratio"),
     "Damper length": ("damperlength", "shocklength"),
-    "Bump stop gap": ("bumpstopgap",),
+    "Bump stop gap": ("bumpstopgap", "bumprubbergap"),
+    "Roll center": ("rollcenter",),
+    "Fuel level": ("fuellevel",),
 }
 ALIASES = {alias: name for name, aliases in CONTROL_FAMILIES.items() for alias in aliases}
 
