@@ -145,6 +145,126 @@ def validate_vehicle_parameters(values):
     return clean
 
 
+def _number_with_unit(value, *units):
+    match = re.fullmatch(
+        r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*([a-z%/]+)\s*",
+        str(value), flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    amount = float(match.group(1))
+    unit = match.group(2).lower()
+    if not math.isfinite(amount) or unit not in units:
+        return None
+    return amount, unit
+
+
+def static_garage_metrics(setup):
+    """Use only actual exported corner weights, heights and tire pressures.
+
+    Total corner weight includes unsprung mass/fuel; it is NOT sprung mass.
+    Ride heights are static snapshot readings, not on-track aero-platform data.
+    Tire hot pressures can change with run duration and conditions.
+    """
+    if not isinstance(setup, dict):
+        raise TypeError("Expected CarSetup dict")
+    corner_weights = {}
+    heights = {}
+    hot_pressures = {}
+    noted_front = None
+    noted_cross = None
+    brake_bias = None
+    for path, value in flatten_setup(setup):
+        leaf = _key(path[-1]) if path else ""
+        parents = {_key(x) for x in path[:-1]}
+        corner = next(
+            (name for name in SPRING_SECTIONS if _key(name) in parents), None
+        )
+        chassis = "chassis" in parents
+        tires = "tires" in parents
+        if chassis and corner and leaf == "cornerweight":
+            number = _number_with_unit(value, "lbs", "lb")
+            if number and number[0] > 0:
+                corner_weights[corner] = number[0]
+        if chassis and corner and leaf == "rideheight":
+            number = _number_with_unit(value, "in", "mm")
+            if number:
+                heights[corner] = (number[0] if number[1] == "in"
+                                   else number[0] / 25.4)
+        if tires and corner and leaf in ("lasthotpressure", "hotpressure"):
+            number = _number_with_unit(value, "psi", "kpa")
+            if number:
+                hot_pressures[corner] = (number[0] if number[1] == "psi"
+                                         else number[0] / 6.894757293)
+        if chassis and leaf == "noseweight":
+            number = _number_with_unit(value, "%")
+            if number:
+                noted_front = number[0]
+        if chassis and leaf == "crossweight":
+            number = _number_with_unit(value, "%")
+            if number:
+                noted_cross = number[0]
+        if chassis and leaf in ("brakepressurebias", "brakebias", "brakebalance"):
+            number = _number_with_unit(value, "%")
+            if number:
+                brake_bias = number[0]
+    result = {
+        "corner_weights_lbs": corner_weights,
+        "total_static_weight_lbs": None,
+        "total_static_weight_kg": None,
+        "static_front_weight_pct_from_corners": None,
+        "static_left_weight_pct_from_corners": None,
+        "lf_rr_diagonal_weight_pct": None,
+        "export_nose_weight_pct": noted_front,
+        "export_crossweight_pct": noted_cross,
+        "front_weight_disagreement_pct_points": None,
+        "average_front_ride_height_in": None,
+        "average_rear_ride_height_in": None,
+        "static_rear_minus_front_ride_height_in": None,
+        "hot_pressure_left_minus_right_psi": {},
+        "export_brake_bias_pct": brake_bias,
+        "limitations": [
+            "Static wheel corner weights are not sprung mass or on-track loads.",
+            "LF+RR diagonal weight is not always the export's definition of crossweight.",
+            "Static ride-height difference is not dynamic aerodynamic rake.",
+            "Hot tire pressures are post-run observations, not optimal pressures.",
+            "Static front weight is not ideal front brake pressure bias.",
+        ],
+    }
+    if all(name in corner_weights for name in SPRING_SECTIONS):
+        lf, rf, lr, rr = (corner_weights[name] for name in SPRING_SECTIONS)
+        total = lf + rf + lr + rr
+        if total > 0:
+            pct = 100 * (lf + rf) / total
+            result.update({
+                "total_static_weight_lbs": round(total, 1),
+                "total_static_weight_kg": round(total * 0.45359237, 1),
+                "static_front_weight_pct_from_corners": round(pct, 2),
+                "static_left_weight_pct_from_corners": round(
+                    100 * (lf + lr) / total, 2
+                ),
+                "lf_rr_diagonal_weight_pct": round(
+                    100 * (lf + rr) / total, 2
+                ),
+            })
+            if noted_front is not None:
+                result["front_weight_disagreement_pct_points"] = round(
+                    pct - noted_front, 2
+                )
+    if all(name in heights for name in SPRING_SECTIONS):
+        front = (heights["LeftFront"] + heights["RightFront"]) / 2
+        rear = (heights["LeftRear"] + heights["RightRear"]) / 2
+        result["average_front_ride_height_in"] = round(front, 3)
+        result["average_rear_ride_height_in"] = round(rear, 3)
+        result["static_rear_minus_front_ride_height_in"] = round(rear - front, 3)
+    for axle, pair in SPRING_AXLES.items():
+        if all(name in hot_pressures for name in pair):
+            result["hot_pressure_left_minus_right_psi"][axle] = round(
+                hot_pressures[pair[0]] - hot_pressures[pair[1]], 2
+            )
+    return result
+
+
 def engineering_metrics(setup, vehicle_parameters=None):
     """Calculate ratios and conditional engineering physics with uncertainty.
 
@@ -158,6 +278,7 @@ def engineering_metrics(setup, vehicle_parameters=None):
     params = validate_vehicle_parameters(vehicle_parameters)
     fields = _spring_paths(setup)
     report = {
+        "static_garage": static_garage_metrics(setup),
         "spring_corners": {
             corner: {"path": list(item["path"]), "display": item["display"],
                      "n_per_m": (round(item["n_per_m"], 1)
@@ -496,6 +617,27 @@ def readable_engineering_report(report):
             axle + " " + str(hz) + " Hz"
             for axle, hz in physics["ride_frequency_hz"].items()
         ))
+    static = physics["static_garage"]
+    if static["total_static_weight_lbs"] is not None:
+        lines.append(
+            "Actual exported static corner-weight total: " +
+            str(static["total_static_weight_lbs"]) + " lb; front share " +
+            str(static["static_front_weight_pct_from_corners"]) +
+            "%; LF+RR diagonal " +
+            str(static["lf_rr_diagonal_weight_pct"]) + "%."
+        )
+    if static["static_rear_minus_front_ride_height_in"] is not None:
+        lines.append(
+            "Actual static rear-minus-front ride height: " +
+            str(static["static_rear_minus_front_ride_height_in"]) +
+            " in (not an aero pitch measurement)."
+        )
+    if static["export_brake_bias_pct"] is not None:
+        lines.append(
+            "Imported brake bias reading: " +
+            str(static["export_brake_bias_pct"]) +
+            "% (do not infer an optimum from static axle weights)."
+        )
     if physics["theoretical_spring_sensitivity"]:
         front = physics["theoretical_spring_sensitivity"]
         lines.append(
