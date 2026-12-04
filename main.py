@@ -1107,6 +1107,11 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert data["review_draft"]["verified_current_session"] is False
                 assert data["catalog"]["car_id"] == "holden_vf_2014"
                 assert data["catalog"]["field_count"] >= 3
+                assert "engineering_preview" in data, "Engineering metrics were not exported"
+                assert data["engineering_preview"]["safe_to_apply_without_live_validation"] is False
+                assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
+                    "The visible Build Setup UI omitted offline physics calculations"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)
