@@ -57,7 +57,9 @@ def numeric(value):
     number = float(m.group(1))
     if not math.isfinite(number):
         return None
-    return number, normalize(m.group(2))
+    # Preserve symbols such as % and quote inches; normalization otherwise
+    # makes an unsupported unitless number look compatible with 53.9%.
+    return number, re.sub(r"\\s+", "", m.group(2).casefold())
 
 def _identity(snapshot):
     if not isinstance(snapshot, dict) or not snapshot.get("connected"):
