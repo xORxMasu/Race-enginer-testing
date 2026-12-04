@@ -7,7 +7,7 @@ import math
 import unittest
 
 from setup_engineering import (
-    LBF_IN_TO_N_M, engineering_metrics, parse_spring_n_m,
+    LBF_IN_TO_N_M, engineering_metrics, static_garage_metrics, parse_spring_n_m,
     validate_vehicle_parameters, what_if_trials, readable_engineering_report,
     run_offline_export,
 )
@@ -83,6 +83,40 @@ class EngineeringPhysicsTests(unittest.TestCase):
         for value in ("743", "-743 lbs/in", "0 lbs/in",
                       "743 lb", "unknown", "10 kg/mm", "100 psi"):
             self.assertIsNone(parse_spring_n_m(value))
+
+    def test_static_chassis_metrics_derive_only_from_four_exported_wheels(self):
+        snapshot = copy.deepcopy(BASELINE)
+        snapshot["Chassis"]["LeftFront"]["CornerWeight"] = "800 lbs"
+        snapshot["Chassis"]["RightFront"]["CornerWeight"] = "820 lbs"
+        snapshot["Chassis"]["LeftRear"]["CornerWeight"] = "760 lbs"
+        snapshot["Chassis"]["RightRear"]["CornerWeight"] = "780 lbs"
+        snapshot["Chassis"]["Front"]["NoseWeight"] = "51.2%"
+        snapshot["Chassis"]["Front"]["CrossWeight"] = "50.0%"
+        for section, height in (
+            ("LeftFront", "4.4 in"), ("RightFront", "4.5 in"),
+            ("LeftRear", "5.1 in"), ("RightRear", "5.2 in"),
+        ):
+            snapshot["Chassis"][section]["RideHeight"] = height
+        snapshot["Tires"]["RightFront"] = {"LastHotPressure": "22.2 psi"}
+        snapshot["Tires"]["LeftRear"] = {"LastHotPressure": "24.0 psi"}
+        snapshot["Tires"]["RightRear"] = {"LastHotPressure": "23.0 psi"}
+        metric = static_garage_metrics(snapshot)
+        self.assertAlmostEqual(metric["total_static_weight_lbs"], 3160)
+        self.assertAlmostEqual(metric["static_front_weight_pct_from_corners"], 51.27)
+        self.assertEqual(metric["lf_rr_diagonal_weight_pct"], 50.0)
+        self.assertEqual(metric["front_weight_disagreement_pct_points"], 0.07)
+        self.assertEqual(metric["static_rear_minus_front_ride_height_in"], 0.7)
+        self.assertEqual(metric["hot_pressure_left_minus_right_psi"]["front"], 1.2)
+        self.assertEqual(metric["hot_pressure_left_minus_right_psi"]["rear"], 1.0)
+        self.assertEqual(metric["export_brake_bias_pct"], 53.9)
+
+    def test_missing_corner_weight_never_fabricates_total_mass(self):
+        snapshot = copy.deepcopy(BASELINE)
+        snapshot["Chassis"]["LeftFront"]["CornerWeight"] = "800 lbs"
+        metric = static_garage_metrics(snapshot)
+        self.assertIsNone(metric["total_static_weight_lbs"])
+        self.assertIsNone(metric["static_front_weight_pct_from_corners"])
+        self.assertIsNone(metric["static_rear_minus_front_ride_height_in"])
 
     def test_baseline_real_math_without_guessing_vehicle_dimensions(self):
         result = engineering_metrics(BASELINE)
