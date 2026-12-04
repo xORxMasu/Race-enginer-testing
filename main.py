@@ -22,6 +22,7 @@ from driver_analysis import driver_report
 from track_guide import guide_data, guide_report
 from garage_sheet import suggested_rows, summarize_sheet, flatten_setup
 from setup_tracking import SetupTracker
+from setup_change_archive import create_archive_table, archive_change
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
@@ -29,6 +30,7 @@ from iracing_setup_export import parse_export
 from garage_control_catalog import catalog_setup, export_catalog_bundle
 from setup_engineering import what_if_trials, readable_engineering_report
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
+from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
 from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
@@ -36,7 +38,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.7-beta"
+VERSION = "0.9.8-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -50,6 +52,7 @@ db.execute(
     "CREATE TABLE IF NOT EXISTS setup_reviews "
     "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
 )
+create_archive_table(db)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -105,6 +108,8 @@ session = ""
 latest = {}
 offline_document = None
 offline_replay_data = None
+admin_inventory = None
+admin_iracing_folder = None
 last_commit = 0
 last_try = 0
 count = 0
@@ -1023,6 +1028,147 @@ def refresh_smart_advisor():
             )
 
 
+def admin_scan():
+    """Explicit local-only scan; also works with iRacing disconnected."""
+    global admin_inventory
+    try:
+        admin_inventory = scan_iracing_data(
+            iracing_root=admin_iracing_folder, local_data_root=ROOT)
+    except (OSError, ValueError) as error:
+        ui.render_admin_data("Unable to scan the selected data folder: " + str(error))
+        return None
+    connected = ir.is_initialized and ir.is_connected
+    ui.render_admin_data(human_admin_report(admin_inventory, latest, connected))
+    return admin_inventory
+
+
+def admin_choose_folder():
+    global admin_iracing_folder
+    folder = filedialog.askdirectory(
+        title="Choose the iRacing Documents folder containing telemetry and setups")
+    if folder:
+        admin_iracing_folder = Path(folder)
+        admin_scan()
+
+
+def admin_collect_latest():
+    """One-click user-initiated import of matching Holden data.
+
+    Does not access private cloud accounts, decode .sto, modify garages,
+    or open unfinished disk telemetry. Only the user's scanned folder.
+    """
+    global latest, offline_document, offline_replay_data, garage_sheet_identity
+    results = admin_scan()
+    if results is None:
+        return
+    if ir.is_initialized and ir.is_connected:
+        ui.render_admin_data(
+            human_admin_report(results, latest, True) +
+            "\n\nLive SDK connected: setup values are already available. "
+            "Exit the car and disconnect before replaying finished IBT files."
+        )
+        return
+    notes = []
+    if offline_document is None:
+        for entry in results["inventory"]:
+            if entry["kind"] != "garage_html" or entry["size_bytes"] > 2_000_000:
+                continue
+            try:
+                document = parse_export(Path(entry["path"]).read_bytes())
+            except (OSError, UnicodeError, ValueError):
+                continue
+            if car_id(document.get("car")) != "holden_vf_2014":
+                continue
+            if "roadatlanta" not in "".join(
+                char for char in str(document.get("track", "")).lower()
+                if char.isalnum()
+            ):
+                continue
+            offline_document = document
+            latest = {
+                "car": document["car"], "car_path": document["car"],
+                "track": document["track"], "setup": document["setup"],
+                "telemetry": {}, "available_variables": [],
+            }
+            setup_plan.reset_identity((document["car"], document["track"], "offline"))
+            setup_plan.set_mode("Build Setup")
+            ui.setup_approach.set("Build Setup")
+            garage_sheet_identity = None
+            notes.append("Imported matching Holden / Road Atlanta garage HTML.")
+            break
+    if offline_document is None:
+        notes.append(
+            "No matching Holden Road Atlanta .htm found. Use Import .htm Setup "
+            "or choose the folder where you saved the export."
+        )
+    else:
+        accepted = False
+        for entry in results["inventory"]:
+            if (entry["kind"] != "recording" or not entry["ready_for_analysis"]
+                    or not 144 <= entry["size_bytes"] <= 300_000_000):
+                continue
+            try:
+                report = analyze_ibt_file(entry["path"], setup_document=offline_document)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+            offline_replay_data = report
+            garage_sheet_identity = None
+            notes.append(
+                "Replayed matching finished IBT: " +
+                str(len(report.get("recording_full_laps", []))) + " full lap(s)."
+            )
+            accepted = True
+            break
+        if not accepted:
+            notes.append(
+                "No completed matching Holden Road Atlanta .ibt found. "
+                "Press Alt+L in iRacing, drive a stint, then exit the car."
+            )
+    refresh_setup()
+    refresh_smart_advisor()
+    refresh_setup_results()
+    if offline_document is not None:
+        ui.show_page("Setup Engineer")
+        ui.show_sheet("Recommendations" if offline_replay_data else "Garage Setup")
+    status.configure(text="Local Admin collection completed", fg="#86efac")
+    ui.render_admin_data(
+        human_admin_report(results, latest, False) +
+        "\n\nCOLLECTION RESULT\n" + "\n".join(notes)
+    )
+
+
+def admin_export_report():
+    inventory = admin_inventory or admin_scan()
+    if not inventory:
+        return
+    file = filedialog.asksaveasfilename(
+        title="Export redacted diagnostics", initialfile="RaceEngineer-Data-Readiness.json",
+        defaultextension=".json", filetypes=[("JSON report", "*.json")]
+    )
+    if not file:
+        return
+    try:
+        redacted = public_diagnostics(
+            inventory, {"latest": latest, "connected": (
+                ir.is_initialized and ir.is_connected)}
+        )
+        Path(file).write_text(json.dumps(redacted, indent=2) + "\n", encoding="utf-8")
+    except (OSError, TypeError, ValueError) as error:
+        messagebox.showerror("Cannot export diagnostics", str(error))
+        return
+    messagebox.showinfo(
+        "Diagnostic report saved",
+        "Saved a redacted, local JSON report. No raw telemetry, "
+        "usernames, full file paths or .sto bytes were included."
+    )
+
+
+ui.set_admin_callbacks(
+    scan=admin_scan, collect=admin_collect_latest,
+    choose_folder=admin_choose_folder, export=admin_export_report,
+)
+
+
 ui.set_engineering_goal_callback(
     lambda _goal: (refresh_setup(), refresh_smart_advisor())
 )
@@ -1100,6 +1246,16 @@ def tick():
                 setup_car, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
+                # Save exact before/after CarSetup readings to the local DB.
+                # These are observed SDK values, not proof of a legal garage
+                # click or any lap-time improvement.
+                archive_change(
+                    db, car=setup_car, track=location,
+                    session=vals.get("SessionNum"),
+                    revision=setup_tracker.revision,
+                    changes=setup_tracker.changes,
+                )
+                db.commit()
                 experiment_before = list(analyzer.recent)
                 experiment_after = []
                 experiment_changes = setup_tracker.changes
@@ -1234,6 +1390,11 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
     # before building the executable on the Windows CI worker.
     def _ui_smoke():
         try:
+            ui.show_page("Admin / Data")
+            ui.admin_scan_button.invoke()
+            assert "LOCAL DATA COLLECTION" in ui.admin_data_text.get("1.0", "end"), (
+                "Admin data collection page did not run the local file scanner"
+            )
             ui.show_page("Settings")
             ui.units.set("US")
             ui._units_changed()

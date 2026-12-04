@@ -139,6 +139,10 @@ class Dashboard:
         self.on_export_control_audit = None
         self.on_ibt_replay = None
         self.on_engineering_goal_change = None
+        self.on_admin_scan = None
+        self.on_admin_collect_latest = None
+        self.on_admin_choose_folder = None
+        self.on_admin_export = None
         self.engineering_goal = tk.StringVar(master=root, value="balanced")
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
@@ -178,6 +182,7 @@ class Dashboard:
             ("◇", "Track Guide", True),
             ("⚒", "Setup Engineer", True),
             ("〽", "Car Dynamics", True),
+            ("▤", "Admin / Data", True),
             ("⚙", "Settings", True),
         )
         for symbol, page, enabled in navigation:
@@ -237,7 +242,7 @@ class Dashboard:
 
         self.frames = {}
         for page in ("Dashboard", "Lap Analysis", "Driver Analysis",
-                     "Track Guide", "Setup Engineer", "Car Dynamics", "Settings"):
+                     "Track Guide", "Setup Engineer", "Car Dynamics", "Admin / Data", "Settings"):
             self.frames[page] = tk.Frame(self.content, bg=BG)
 
         self._build_setup(self.frames["Setup Engineer"])
@@ -247,6 +252,7 @@ class Dashboard:
         self._build_home(self.frames["Dashboard"])
         self._build_car_dynamics(self.frames["Car Dynamics"])
         self._build_settings(self.frames["Settings"])
+        self._build_admin_data(self.frames["Admin / Data"])
 
         self.info = mklabel(self.content,
                             "iRacing SDK data  •  Local recording  •  No setup auto-writes",
@@ -429,6 +435,66 @@ class Dashboard:
         self.car_dynamics_text.delete("1.0", "end")
         self.car_dynamics_text.insert("1.0", report)
         self.car_dynamics_text.configure(state="disabled")
+
+    def _build_admin_data(self, parent):
+        """Local-only data collector. No upload or hidden file modification."""
+        heading = panel(
+            parent, "ADMIN / DATA COLLECTION",
+            "Local iRacing files • Free • Read-only inventory • No cloud connection"
+        )
+        heading.pack(fill="x", padx=22, pady=(13, 12))
+        mklabel(
+            heading,
+            "Find saved .ibt recordings, .sto setup files, garage HTML exports, "
+            "local lap history and connected SDK channels. The iRacing SDK "
+            "does not publish legal garage clicks or ARB stiffness mapping.",
+            10, TEXT, bg=SURFACE, wraplength=920, justify="left",
+        ).pack(fill="x", padx=18, pady=(12, 14))
+        commands = tk.Frame(parent, bg=BG)
+        commands.pack(fill="x", padx=22, pady=(0, 12))
+        self.admin_scan_button = action_button(
+            commands, "Scan iRacing Folders", primary=True,
+            command=lambda: self.on_admin_scan() if self.on_admin_scan else None,
+            compact=True)
+        self.admin_scan_button.pack(side="left", padx=(0, 9))
+        self.admin_collect_button = action_button(
+            commands, "Collect Latest Holden Data",
+            command=lambda: self.on_admin_collect_latest()
+            if self.on_admin_collect_latest else None, compact=True)
+        self.admin_collect_button.pack(side="left", padx=(0, 9))
+        self.admin_folder_button = action_button(
+            commands, "Choose Data Folder",
+            command=lambda: self.on_admin_choose_folder()
+            if self.on_admin_choose_folder else None, compact=True)
+        self.admin_folder_button.pack(side="left", padx=(0, 9))
+        self.admin_export_button = action_button(
+            commands, "Export Redacted Report",
+            command=lambda: self.on_admin_export()
+            if self.on_admin_export else None, compact=True)
+        self.admin_export_button.pack(side="left")
+        card = panel(
+            parent, "DATA READINESS",
+            "Available files, SDK fields and precisely what the setup optimizer still needs"
+        )
+        card.pack(fill="both", expand=True, padx=22, pady=(0, 14))
+        self.admin_data_text = self._text_box(card)
+        self.render_admin_data(
+            "Click Scan iRacing Folders to find saved telemetry and setups.\n"
+            "Nothing is uploaded, changed or monitored without your action.\n"
+            "Legal garage option ranges must still be verified in iRacing."
+        )
+
+    def render_admin_data(self, report):
+        self.admin_data_text.configure(state="normal")
+        self.admin_data_text.delete("1.0", "end")
+        self.admin_data_text.insert("1.0", str(report))
+        self.admin_data_text.configure(state="disabled")
+
+    def set_admin_callbacks(self, *, scan, collect, choose_folder, export):
+        self.on_admin_scan = scan
+        self.on_admin_collect_latest = collect
+        self.on_admin_choose_folder = choose_folder
+        self.on_admin_export = export
 
     def _build_settings(self, parent):
         hero = panel(parent, "PREFERENCES",
@@ -805,6 +871,7 @@ class Dashboard:
             "Setup Engineer": "Find it in the garage  •  Test it  •  Measure the result",
             "Car Dynamics": "Suspension  •  Wheel speed  •  G-forces",
             "Settings": "Display preferences  •  Local data",
+            "Admin / Data": "Inspect iRacing files  •  Import saved evidence  •  Report missing data",
         }
         self.page_subtitle.configure(text=subtitles.get(page, "Race Engineer"))
         for name, (row, marker, glyph, item) in self.side_buttons.items():
