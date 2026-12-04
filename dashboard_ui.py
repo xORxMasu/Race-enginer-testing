@@ -137,6 +137,7 @@ class Dashboard:
         self.on_setup_mode_change = None
         self.on_import_setup = None
         self.on_export_control_audit = None
+        self.on_ibt_replay = None
         self.on_engineering_goal_change = None
         self.engineering_goal = tk.StringVar(master=root, value="balanced")
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
@@ -542,6 +543,12 @@ class Dashboard:
             )
             control.pack(side="left", padx=(0, 5))
             self.engineering_goal_buttons[option] = control
+        self.import_ibt_button = action_button(
+            goal_row, "Replay .ibt Laps",
+            command=lambda: self.on_ibt_replay() if self.on_ibt_replay else None,
+            compact=True,
+        )
+        self.import_ibt_button.pack(side="right", padx=(12, 2))
 
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
@@ -748,6 +755,9 @@ class Dashboard:
 
     def set_import_setup_callback(self, callback):
         self.on_import_setup = callback
+
+    def set_ibt_replay_callback(self, callback):
+        self.on_ibt_replay = callback
 
     def set_export_control_audit_callback(self, callback):
         self.on_export_control_audit = callback
