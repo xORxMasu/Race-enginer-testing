@@ -947,8 +947,8 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
             synthetic = (
                 '<html><head><meta name="GENERATOR" content="iRacing.com Simulator">'
                 '</head><body>'
-                '<h2>iRacing.com Motorsport Simulations<br>'
-                'v8supercars holden2014 setup: smoke<br>track: roadatlanta full</h2>'
+                '<h2>iRacing.com Motorsport Simulations<br>\n'
+                'v8supercars holden2014 setup: smoke<br>\ntrack: roadatlanta full</h2>'
                 '<h2><u>LEFT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
                 '<h2><u>RIGHT FRONT:</u></h2>Cold pressure:<u>20.5 psi</u><br>'
                 '<h2><u>FRONT:</u></h2>Brake pressure bias:<u>53.9%</u><br>'
