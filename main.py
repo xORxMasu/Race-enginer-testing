@@ -20,7 +20,7 @@ from auto_corner import CornerAnalyzer
 from car_dynamics import DynamicsAnalyzer, OPTIONAL_CHANNELS
 from driver_analysis import driver_report
 from track_guide import guide_data, guide_report
-from garage_sheet import suggested_rows, summarize_sheet
+from garage_sheet import suggested_rows, summarize_sheet, flatten_setup
 from setup_tracking import SetupTracker
 from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
@@ -611,7 +611,7 @@ def refresh_smart_advisor():
             msg = (
                 "OFFLINE BUILD ENGINE — " + builder["status"].replace("_", " ") +
                 "\nCurrent baseline preserved: " +
-                str(len(list(__import__("garage_sheet").flatten_setup(builder["baseline"])))) +
+                str(len(list(flatten_setup(builder["baseline"])))) +
                 " garage fields; verified editable controls: " +
                 str(builder["verified_controls"]) +
                 "."
