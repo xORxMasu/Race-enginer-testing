@@ -10,6 +10,25 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## New: Multi-system analysis + Live Garage Calibration (v0.9.9-beta)
+
+The Holden diagnostic engine now reviews camber, caster, toe, tire temperatures,
+dampers, springs, bump stops, roll centers, wings and other systems alongside
+ARBs and brake bias. **A repeated lap time is not proof of good handling.**
+
+To obtain an exact **Current → Test** number, join a live Holden/Ford garage,
+then use **Setup Engineer → Calibrate Live Garage**. The non-modal wizard
+watches one real, user-attested garage click and requires the initial value to
+be restored before saving the two witnessed legal choices. An explicitly
+confirmed handling symptom can then produce a *conditional numerical trial*
+when the exact control and physical direction are supported. Paired front
+camber/spring experiments need both corners calibrated.
+
+No iRacing control writes, guessed legal ranges, inferred handling cause,
+paid AI service, or unsupported native .sto generation.
+
+See [Live Garage Calibration](docs/GARAGE_CALIBRATION.md).
+
 ## New: Admin / Data (v0.9.8-beta)
 
 Open **Admin / Data** in the sidebar and click **Scan iRacing Folders**. Race Engineer indexes saved telemetry (.ibt), setup files (.sto), garage exports (.htm), local lap history, and any connected SDK fields without a paid subscription. **Collect Latest Holden Data** tries to import the newest completed matching Holden/Road Atlanta garage export and telemetry recording. **Export Redacted Report** creates a privacy-safe diagnostic JSON (no raw recordings, names, or full paths).

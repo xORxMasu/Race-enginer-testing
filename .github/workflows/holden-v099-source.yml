@@ -1,0 +1,17 @@
+name: Advanced Holden diagnostics source package
+on:
+  push:
+    branches: [feature/holden-wide-telemetry-v099]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package isolated development source
+        run: zip -qr race-engineer-v098-source.zip . -x '.git/*' '*.ibt' '*.sqlite3' 'baseline.htm'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Holden-Wide-Base-v098
+          path: race-engineer-v098-source.zip

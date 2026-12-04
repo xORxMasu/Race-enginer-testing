@@ -139,6 +139,7 @@ class Dashboard:
         self.on_export_control_audit = None
         self.on_ibt_replay = None
         self.on_engineering_goal_change = None
+        self.on_garage_calibration = None
         self.on_admin_scan = None
         self.on_admin_collect_latest = None
         self.on_admin_choose_folder = None
@@ -615,6 +616,15 @@ class Dashboard:
             compact=True,
         )
         self.import_ibt_button.pack(side="right", padx=(12, 2))
+        self.calibrate_garage_button = action_button(
+            goal_row, "Calibrate Live Garage",
+            command=lambda: (
+                self.on_garage_calibration()
+                if self.on_garage_calibration else None
+            ),
+            compact=True,
+        )
+        self.calibrate_garage_button.pack(side="right", padx=(9, 4))
 
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
@@ -834,6 +844,9 @@ class Dashboard:
 
     def set_engineering_goal_callback(self, callback):
         self.on_engineering_goal_change = callback
+
+    def set_garage_calibration_callback(self, callback):
+        self.on_garage_calibration = callback
 
     def render_dynamics(self, report):
         self.dynamics_text.configure(state="normal")
