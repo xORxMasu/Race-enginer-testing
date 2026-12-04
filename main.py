@@ -27,6 +27,7 @@ from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
 from iracing_setup_export import parse_export
 from garage_control_catalog import catalog_setup, export_catalog_bundle
+from setup_engineering import what_if_trials, readable_engineering_report
 from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
@@ -548,6 +549,38 @@ def refresh_setup_results():
     ))
 
 
+def build_engineering_preview():
+    """Offline physics and ranked what-if data, never a claimed fast setup.
+
+    Stored profiles are for OFFLINE exploration only; every proposed value
+    must be reverified in the current iRacing garage before being applied.
+    No new on-track laps or recorded IBT upload are required for calculations.
+    """
+    if not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    profile = {}
+    parameters = None
+    profile_file = ROOT / "garage_legal_options.json"
+    parameter_file = ROOT / "vehicle_parameters.json"
+    try:
+        if profile_file.is_file():
+            profile = load_legal_profile(profile_file)
+        if parameter_file.is_file():
+            parameters = load_legal_profile(parameter_file)
+    except (OSError, ValueError, TypeError):
+        profile = {}
+        parameters = None
+    observations, _note = corner_analyzer.findings()
+    return what_if_trials(
+        latest["setup"],
+        car=latest.get("car_path") or latest.get("car"),
+        track=latest.get("track") or "",
+        profile=profile, goal="balanced",
+        handling_topics=(observations if offline_document is None else ()),
+        vehicle_parameters=parameters,
+    )
+
+
 def build_live_candidate():
     """Build the current legal candidate or baseline without requiring a stint.
 
@@ -563,6 +596,7 @@ def build_live_candidate():
         )
         if report["car_supported"]:
             report["status"] = "offline_baseline_loaded"
+        report["engineering"] = build_engineering_preview()
         return report
     profile_file = ROOT / "garage_legal_options.json"
     try:
@@ -571,13 +605,15 @@ def build_live_candidate():
         profile = {}
     telemetry = latest.get("telemetry") or {}
     findings, _ = corner_analyzer.findings()
-    return current_session_plan(
+    result = current_session_plan(
         latest["setup"], car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track"), session_num=telemetry.get("SessionNum"),
         goal="balanced", session_type="race", profile=profile,
         findings=findings,
         in_garage=telemetry.get("IsOnTrack") is not True,
     )
+    result["engineering"] = build_engineering_preview()
+    return result
 
 
 def refresh_setup(*_args):
@@ -771,6 +807,31 @@ def refresh_smart_advisor():
                 "should be stiffened or softened. Setup advice requires "
                 "repeatable corner evidence and a verified garage control."
             )
+    # The offline setup page shows actual mathematical relationships without
+    # a fake simulation, invented legal settings, or any lap upload.
+    if setup_plan.mode == "Build Setup" and offline_document is not None:
+        report = build_live_candidate()
+        engineer = report.get("engineering") if report else None
+        if engineer:
+            ui.goal_value.configure(
+                text="OFFLINE SPRING / CHASSIS ENGINEERING\n"
+                "Calculated from imported garage values; no driving required."
+            )
+            ui.expected_value.configure(
+                text=readable_engineering_report(engineer)
+            )
+            trials = engineer["what_if_trials"]
+            if trials:
+                first = trials[0]
+                changes = ", ".join(
+                    " / ".join(item["path"]) + ": " + item["current"] +
+                    " -> " + item["proposed"]
+                    for item in first["changes"]
+                )
+                ui.changes_value.configure(
+                    text="OFFLINE WHAT-IF ONLY — NOT VERIFIED IN LIVE GARAGE\n"
+                    + first["topic"] + ": " + changes
+                )
 
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
