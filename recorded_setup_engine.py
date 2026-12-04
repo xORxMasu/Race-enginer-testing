@@ -17,6 +17,7 @@ from setup_engineering import engineering_metrics
 from v8_garage_profiles import car_id
 from garage_sheet import flatten_setup
 from holden_protocols import protocol_audit
+from advanced_setup_diagnosis import replay_dynamics, multi_system_review, readable_review
 
 # SDK variable names actually consumed by our production corner detector.
 REPLAY_CHANNELS = (
@@ -288,6 +289,11 @@ def analyze_ibt_file(source, *, setup_document=None, max_clean_laps=8):
                 'limitation': 'Distance bins are approximated from sample times; '
                               'neither setup changes nor causality are established.',
             })
+    wide_sensor_report = replay_dynamics(recording, car=car, track=track,
+                                         max_laps=max_clean_laps)
+    wide_setup_report = multi_system_review(
+        setup, car=car, track=track, telemetry=wide_sensor_report
+    ) if setup else None
     summary = {
         'kind': 'actual_recorded_iRacing_IBT_offline_replay',
         'car': car, 'track': track,
@@ -308,6 +314,8 @@ def analyze_ibt_file(source, *, setup_document=None, max_clean_laps=8):
         'garage_review': _diagnostic_rows(findings, setup, eligible_names),
         'historical_2016_legacy_checks': _historical_checks(setup),
         'engineering_calculations': engineering_metrics(setup) if setup else None,
+        'multi_system_sensor_report': wide_sensor_report,
+        'multi_system_garage_review': wide_setup_report,
         'legal_numeric_targets': [],
         'garage_protocol_audit': protocol_audit(setup, car=car, track=track) if setup else None,
         'locally_generated_no_fees': True,
@@ -357,6 +365,9 @@ def recommendation_report(report):
             'DIRECTIONAL REVIEW ONLY: ' + item['experimental_direction'],
             'NO LEGAL NUMERIC TARGET — ' + item['evidence_level'],
         ])
+    multi = report.get('multi_system_garage_review')
+    if multi:
+        lines.extend(['', readable_review(multi, limit=16)])
     lines.append('NO EXACT GARAGE CLICK VERIFIED. No setup changed.')
     return '\n'.join(lines)
 
