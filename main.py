@@ -1019,12 +1019,34 @@ def refresh_smart_advisor():
                 "Current garage baseline remains unchanged."
             )
         if engineer:
+            wide = recorded.get("multi_system_garage_review") or {}
+            systems = wide.get("systems") or []
+            tire = wide.get("post_run_tread_evidence") or {}
+            extra = ""
+            if systems:
+                extra = (
+                    "\n\nMULTI-SYSTEM CAR DATA: " +
+                    str(wide.get("recognized_control_fields", 0)) +
+                    " garage control fields across " +
+                    str(wide.get("distinct_approachable_systems", 0)) +
+                    " systems. Review: " +
+                    ", ".join(x["system"] for x in systems[:8]) +
+                    ". Open Results for full evidence and missing calibrations."
+                )
+            if "RightFront" in tire:
+                rf = tire["RightFront"]
+                extra += (
+                    "\nRF after-run tread: inside minus outside " +
+                    f"{rf['inside_minus_outside_c']:+.1f} C" +
+                    "; inspect camber, toe and pressure, NOT a proven fault."
+                )
             ui.expected_value.configure(
                 text=readable_engineering_report(engineer) +
                 "\nREAL IBT: " + str(len(recorded["corner_findings"])) +
                 " measured recurring steering signals; " +
                 str(len(recorded["eligible_investigations"])) +
-                " promoted investigations. No exact garage values approved."
+                " promoted investigations. No exact garage values approved." +
+                extra
             )
 
 
