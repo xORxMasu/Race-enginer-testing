@@ -584,7 +584,7 @@ class Dashboard:
         self.garage_guide = tk.Frame(self.sheet_container, bg=BG, width=322)
         self.garage_guide.pack(side="right", fill="y", padx=(12, 0))
         self.garage_guide.pack_propagate(False)
-        guide_card = panel(self.garage_guide, "PRIMARY RECOMMENDATION",
+        guide_card = panel(self.garage_guide, "PRIMARY INVESTIGATION",
                            "Follow the exact field path in your iRacing garage",
                            accent=True)
         guide_card.pack(fill="x", pady=(3, 12))
@@ -856,8 +856,8 @@ class Dashboard:
         top.pack(fill="x", padx=4, pady=(3, 10))
         mklabel(
             top,
-            "CURRENT = reported garage value    •    SUGGESTED = test candidate    "
-            "•    Purple rows = proposed adjustment",
+            "CURRENT = actual garage value    •    SUGGESTED = verified target or inspection    "
+            "•    Purple rows = areas to review, not necessarily changes",
             10, MUTED, bg=SURFACE, wraplength=950, justify="left"
         ).pack(fill="x", padx=13, pady=(11, 12))
         if not sections:
@@ -883,7 +883,7 @@ class Dashboard:
             card = panel(
                 columns, section.upper(),
                 f"{len(rows)} iRacing settings"
-                + (f"  •  {count} proposed test(s)" if count else ""),
+                + (f"  •  {count} highlighted review(s)" if count else ""),
                 accent=bool(count))
             card.grid(
                 row=section_index // 2, column=section_index % 2,
