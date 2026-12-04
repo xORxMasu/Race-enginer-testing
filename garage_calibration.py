@@ -270,7 +270,7 @@ class LiveGarageCalibration:
             )
         others = _readout_only_changes(p["before"], after, p["path"], p["car"])
         if others:
-            raise ValueError("Other independent garage controls/unknown fields also changed: " +
+            raise ValueError("Other garage controls/unknown fields also changed: " +
                              ", ".join(others[:4]) +
                              ". If iRacing changed a coupled setting, restore it; "
                              "do not attest this as an independent one-click option.")
