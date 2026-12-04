@@ -14,9 +14,10 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **
 
 - Live iRacing telemetry and repeatable corner-event observations.
 - Garage import and baseline-preserving offline setup planning.
+- Offline spring-rate, static chassis-balance and sourced ride-frequency calculations; goal-driven what-if previews remain experimental.
 - Source-grounded control catalog for Holden/Ford, with explicit distinction between observed readings and possible adjustments.
 - Controlled comparison of real clean laps after manually making a garage change.
 
 **Not yet implemented:** independently verified full legal control profiles, calibrated setup optimization, automatic application to iRacing, or native `.sto` generation. No guaranteed lap-time gain.
 
-Technical audit documentation: [docs/HOLDEN_GARAGE_CATALOG.md](docs/HOLDEN_GARAGE_CATALOG.md).
+Technical documentation: [Holden garage audit](docs/HOLDEN_GARAGE_CATALOG.md) and [offline engineering model](docs/OFFLINE_ENGINEERING.md).
