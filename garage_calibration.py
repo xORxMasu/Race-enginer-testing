@@ -61,6 +61,95 @@ def numeric(value):
     # makes an unsupported unitless number look compatible with 53.9%.
     return number, re.sub(r"\s+", "", m.group(2).casefold())
 
+# Garage and SDK may display different physical units. Do not convert a
+# control's saved legal selections for tuning: only the live iRacing garage can
+# establish the selectable strings. These conversions are used EXCLUSIVELY to
+# compare physical equivalence during capture/restoration and for diagnostics.
+# Scale maps native value -> common SI reference for that dimension.
+_UNIT_SI = {
+    "kpa": ("pressure", 1.0), "psi": ("pressure", 6.894757293168361),
+    "mm": ("length", 1.0), "cm": ("length", 10.0),
+    "in": ("length", 25.4), '"': ("length", 25.4),
+    "n/mm": ("spring_rate", 1.0), "n/m": ("spring_rate", .001),
+    "lb/in": ("spring_rate", 0.175126835),
+    "lbs/in": ("spring_rate", 0.175126835),
+    "lbf/in": ("spring_rate", 0.175126835),
+    "kg": ("mass", 1.0), "lb": ("mass", 0.45359237),
+    "lbs": ("mass", 0.45359237),
+    "l": ("volume", 1.0), "usgal": ("volume", 3.785411784),
+    "gal": ("volume", 3.785411784),
+}
+
+
+def _unit_dimension(value):
+    parsed = numeric(value)
+    if parsed is None:
+        return None
+    amount, unit = parsed
+    spec = _UNIT_SI.get(unit)
+    if spec is None:
+        return None
+    return spec[0], amount * spec[1], spec[1]
+
+
+def _numeric_resolution(text):
+    """Display rounding resolution in the value's original units."""
+    matched = re.fullmatch(
+        r"\s*[+-]?(?:\d+(?:\.(\d*))?|\.(\d+))\s*.*?", str(text)
+    )
+    if not matched:
+        return 1.0
+    digits = matched.group(1)
+    if digits is None:
+        digits = matched.group(2) or ""
+    return 10 ** -len(digits)
+
+
+def physically_equal(a, b):
+    """Compare explicitly convertible garage values without hiding real steps.
+
+    Identical units require exact numeric equality, since even a small change
+    can be one legal iRacing click. Different units may differ by display
+    rounding; use only the combined half-last-digit tolerance.
+    """
+    first, second = numeric(a), numeric(b)
+    if first is None or second is None:
+        return str(a).strip() == str(b).strip()
+    if first[1] == second[1]:
+        return first[0] == second[0]
+    p, q = _unit_dimension(a), _unit_dimension(b)
+    if p is None or q is None or p[0] != q[0]:
+        return False
+    tolerance = (
+        _numeric_resolution(a) * p[2] / 2 +
+        _numeric_resolution(b) * q[2] / 2 + 1e-8
+    )
+    return abs(p[1] - q[1]) <= tolerance
+
+
+def compatible_units(a, b):
+    """Only known physically convertible units can differ at capture."""
+    first, second = numeric(a), numeric(b)
+    if first is None or second is None:
+        return False
+    if first[1] == second[1]:
+        return True
+    p, q = _unit_dimension(a), _unit_dimension(b)
+    return bool(p and q and p[0] == q[0])
+
+
+def _display_delta(a, b):
+    p, q = _unit_dimension(a), _unit_dimension(b)
+    if p and q and p[0] == q[0]:
+        if p[0] == "pressure":
+            return f"{q[1] - p[1]:+.2f} kPa / {(q[1]-p[1])/6.894757293168361:+.3f} psi"
+        return f"{q[1]-p[1]:+.3f} {p[0]} (SI reference)"
+    first, second = numeric(a), numeric(b)
+    if first and second and first[1] == second[1]:
+        return f"{second[0]-first[0]:+.5g} {first[1]}"
+    return "not comparable"
+
+
 def _identity(snapshot):
     if not isinstance(snapshot, dict) or not snapshot.get("connected"):
         raise ValueError("Connect to a LIVE iRacing session first.")
@@ -106,7 +195,7 @@ def control_choices(setup, *, car, track=""):
 def _readout_only_changes(before, after, selected, car):
     diffs = []
     for path in sorted(set(before) | set(after)):
-        if before.get(path) == after.get(path):
+        if physically_equal(before.get(path), after.get(path)):
             continue
         if path == selected:
             continue
@@ -156,12 +245,35 @@ class LiveGarageCalibration:
         after = _fields(setup)
         target = _read(setup, p["path"])
         old_num, new_num = numeric(p["original"]), numeric(target)
-        if not new_num or old_num[1] != new_num[1] or old_num[0] == new_num[0]:
-            raise ValueError("The selected garage field did not change to a compatible number.")
+        if not new_num:
+            raise ValueError(
+                "The SDK returned a non-numeric changed value for " +
+                " › ".join(p["path"]) + ": starting " + repr(p["original"]) +
+                ", currently " + repr(target) + "."
+            )
+        if not compatible_units(p["original"], target):
+            raise ValueError(
+                "Incompatible garage units for " + " › ".join(p["path"]) +
+                ": start " + repr(p["original"]) +
+                ", SDK now " + repr(target) +
+                ". PSI↔kPa and other explicitly known unit pairs are supported; "
+                "this pair cannot be compared safely."
+            )
+        if physically_equal(p["original"], target):
+            raise ValueError(
+                "iRacing SDK still shows no physical change for " +
+                " › ".join(p["path"]) + ". Start: " + repr(p["original"]) +
+                "; now: " + repr(target) + ". Check you clicked the SAME field, "
+                "press Apply in the iRacing garage, then retry B after the SDK "
+                "updates. Switching PSI/kPa without changing pressure is not "
+                "a valid setup click."
+            )
         others = _readout_only_changes(p["before"], after, p["path"], p["car"])
         if others:
-            raise ValueError("Other garage controls/unknown fields also changed: " +
-                             ", ".join(others[:4]) + ". Restore and retry.")
+            raise ValueError("Other independent garage controls/unknown fields also changed: " +
+                             ", ".join(others[:4]) +
+                             ". If iRacing changed a coupled setting, restore it; "
+                             "do not attest this as an independent one-click option.")
         p["observed"] = target
         p["stage"] = "changed"
         return {
@@ -173,8 +285,14 @@ class LiveGarageCalibration:
         p = self._pending("changed")
         setup = _validate_live(snapshot, p["identity"])
         restored = _read(setup, p["path"])
-        if restored != p["original"]:
-            raise ValueError("The original value has not been restored.")
+        if not physically_equal(restored, p["original"]):
+            raise ValueError(
+                "The original garage value is not restored for " +
+                " › ".join(p["path"]) + ". Start: " + repr(p["original"]) +
+                "; SDK now: " + repr(restored) +
+                ". Restore the original pressure/value, press Apply in iRacing, "
+                "and try C again."
+            )
         others = _readout_only_changes(p["before"], _fields(setup),
                                        p["path"], p["car"])
         if others:
@@ -203,7 +321,12 @@ class LiveGarageCalibration:
         # Only two confirmed selections, in their numeric order. Nothing
         # beyond them is inferred to be a valid iRacing garage choice.
         original, observed = p["original"], p["observed"]
-        options = sorted([original, observed], key=lambda x: numeric(x)[0])
+        original_si, observed_si = _unit_dimension(original), _unit_dimension(observed)
+        if original_si and observed_si and original_si[0] == observed_si[0]:
+            ordering = lambda x: _unit_dimension(x)[1]
+        else:
+            ordering = lambda x: numeric(x)[0]
+        options = sorted([original, observed], key=ordering)
         entry = {
             "path": list(p["path"]), "values": options,
             "origin": "user_verified_current_open_garage",
@@ -212,6 +335,8 @@ class LiveGarageCalibration:
             "current_at_capture": original,
             "original_restored": True,
             "complete_legal_range_known": False,
+            "mixed_units_at_capture": numeric(original)[1] != numeric(observed)[1],
+            "source_raw_values_preserved": True,
             "captured_at_utc": datetime.now(timezone.utc).isoformat(),
             **mapping,
         }
