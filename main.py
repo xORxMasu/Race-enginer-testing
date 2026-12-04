@@ -515,7 +515,7 @@ def export_garage_audit():
     if not path:
         return
     try:
-        bundle = export_catalog_bundle(document, path)
+        bundle = export_catalog_bundle(document, path, engineering_preview=build_engineering_preview())
     except (OSError, ValueError) as exc:
         messagebox.showerror("Garage audit export failed", str(exc))
         return
@@ -575,7 +575,7 @@ def build_engineering_preview():
         latest["setup"],
         car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track") or "",
-        profile=profile, goal="balanced",
+        profile=profile, goal=ui.engineering_goal.get(),
         handling_topics=(observations if offline_document is None else ()),
         vehicle_parameters=parameters,
     )
@@ -591,7 +591,7 @@ def build_live_candidate():
         return None
     if offline_document is not None:
         report = build_from_export(
-            offline_document, goal="balanced", session_type="race",
+            offline_document, goal=ui.engineering_goal.get(), session_type="race",
             options=(), open_setup=False,
         )
         if report["car_supported"]:
@@ -608,7 +608,7 @@ def build_live_candidate():
     result = current_session_plan(
         latest["setup"], car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track"), session_num=telemetry.get("SessionNum"),
-        goal="balanced", session_type="race", profile=profile,
+        goal=ui.engineering_goal.get(), session_type="race", profile=profile,
         findings=findings,
         in_garage=telemetry.get("IsOnTrack") is not True,
     )
@@ -786,6 +786,13 @@ def refresh_smart_advisor():
                     "To generate exact candidates, add current-session verified "
                     "garage control options."
                 )
+    # Recalculate immediately when the offline engineering goal changes.
+    # This is a presentation-side change; no garage edits or SDK writes.
+    if setup_plan.mode == "Build Setup" and offline_document is not None:
+        ui.plan_status.configure(
+            text="OFFLINE BASELINE — " + ui.engineering_goal.get().title() +
+            " engineering preview. No new driving required."
+        )
     if not selected:
         ui.goal_value.configure(text=live_status)
         # Show real sensor calculations directly in the visible Setup Engineer
@@ -833,6 +840,10 @@ def refresh_smart_advisor():
                     + first["topic"] + ": " + changes
                 )
 
+
+ui.set_engineering_goal_callback(
+    lambda _goal: (refresh_setup(), refresh_smart_advisor())
+)
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
     refresh_setup(), refresh_smart_advisor(), refresh_driver_analysis(), refresh_track_guide()
@@ -1107,6 +1118,13 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert data["review_draft"]["verified_current_session"] is False
                 assert data["catalog"]["car_id"] == "holden_vf_2014"
                 assert data["catalog"]["field_count"] >= 3
+                ui.engineering_goal.set("stable")
+                ui._engineering_goal_changed()
+                assert "Goal: stable" in ui.expected_value.cget("text"), (
+                    "Changing the goal did not refresh the offline engineering engine"
+                )
+                ui.engineering_goal.set("balanced")
+                ui._engineering_goal_changed()
                 assert "engineering_preview" in data, "Engineering metrics were not exported"
                 assert data["engineering_preview"]["safe_to_apply_without_live_validation"] is False
                 assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
