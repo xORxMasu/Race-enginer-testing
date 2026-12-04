@@ -120,6 +120,7 @@ class GarageCalibrationTests(unittest.TestCase):
                          "160.0 kPa (SDK: 23.2 psi)")
         self.assertEqual(display_for_units("23.2 psi", "US"), "23.2 psi")
         self.assertEqual(display_for_units("53.9%", "US"), "53.9%")
+        self.assertEqual(display_for_units("20 mm", "US"), "20 mm")
 
     def test_restore_allows_same_number_reformatted_not_unit_switched(self):
         path = ("Tires", "LeftFront", "ColdPressure")
