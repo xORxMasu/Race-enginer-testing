@@ -241,6 +241,14 @@ def engineering_metrics(setup, vehicle_parameters=None):
             k for k in ("front_sprung_fraction", "cg_height_m", "wheelbase_m")
             if k not in params
         ])
+    # Show the complete known parameter prerequisites even when other
+    # prerequisites are absent; never imply unsupported physics was computed.
+    for needed in ("sprung_mass_kg", "front_sprung_fraction",
+                   "front_motion_ratio", "rear_motion_ratio",
+                   "front_track_m", "rear_track_m",
+                   "wheelbase_m", "cg_height_m"):
+        if needed not in params:
+            report["missing_inputs"].append(needed)
     report["missing_inputs"] = sorted(set(report["missing_inputs"]))
     return report
 
