@@ -10,7 +10,7 @@ import unittest
 
 from garage_calibration import (
     LiveGarageCalibration, control_choices, load_runtime_profile,
-    merge_capture, numeric, save_profile,
+    merge_capture, numeric, save_profile, physically_equal, compatible_units,
 )
 from advanced_setup_diagnosis import verified_numeric_trial_previews
 
@@ -86,6 +86,86 @@ class GarageCalibrationTests(unittest.TestCase):
                         snapshot(adjusted(PATH,value)),
                         user_attests_one_click=True,
                     )
+
+    def test_psi_kpa_equivalence_not_mistaken_for_a_garage_click(self):
+        self.assertTrue(physically_equal("20.0 psi", "137.9 kPa"))
+        self.assertTrue(physically_equal("137.9 kPa", "20.0 psi"))
+        self.assertFalse(physically_equal("20.0 psi", "144.8 kPa"))
+        self.assertTrue(compatible_units("20.0 psi", "144.8 kPa"))
+        self.assertFalse(compatible_units("20.0 psi", "20.0 %"))
+        self.assertFalse(physically_equal("53.9%", "53.9 kPa"))
+
+    def test_pressure_click_detected_across_psi_kpa_sdk_display(self):
+        path=("Tires","LeftFront","ColdPressure")
+        before=deepcopy(BASE)
+        before["Tires"]["LeftFront"]["ColdPressure"]="20.0 psi"
+        cal=LiveGarageCalibration(runtime_id="TEST_PRESSURE")
+        cal.start(snapshot(before),path)
+        # SDK changes displayed units from psi to kPa; an actual one-click
+        # increase is physically larger, not just an equivalent pressure.
+        changed=deepcopy(before)
+        changed["Tires"]["LeftFront"]["ColdPressure"]="144.8 kPa"
+        result=cal.observe_one_click(
+            snapshot(changed),user_attests_one_click=True
+        )
+        self.assertEqual(result["observed_one_click"],"144.8 kPa")
+        # The original may reappear in different units after Apply.
+        restored=deepcopy(before)
+        restored["Tires"]["LeftFront"]["ColdPressure"]="137.9 kPa"
+        cal.confirm_restored(snapshot(restored))
+        saved=cal.complete(user_attests_restored=True,
+                           physical_direction="numeric_increase_pressure")
+        self.assertTrue(saved["entry"]["mixed_units_at_capture"])
+        self.assertEqual(
+            set(saved["entry"]["values"]), {"20.0 psi","144.8 kPa"}
+        )
+        self.assertFalse(saved["entry"]["complete_legal_range_known"])
+
+    def test_pressure_unit_switch_without_actual_click_is_rejected(self):
+        path=("Tires","LeftFront","ColdPressure")
+        setup=deepcopy(BASE)
+        setup["Tires"]["LeftFront"]["ColdPressure"]="20.0 psi"
+        self.cal.start(snapshot(setup),path)
+        changed=deepcopy(setup)
+        changed["Tires"]["LeftFront"]["ColdPressure"]="137.9 kPa"
+        with self.assertRaisesRegex(ValueError,"no physical change"):
+            self.cal.observe_one_click(
+                snapshot(changed),user_attests_one_click=True
+            )
+
+    def test_sdk_unchanged_reports_apply_and_exact_old_new(self):
+        self.cal.start(snapshot(), PATH)
+        with self.assertRaisesRegex(ValueError,"press Apply"):
+            self.cal.observe_one_click(
+                snapshot(),user_attests_one_click=True
+            )
+
+    def test_unit_switch_on_other_pressure_field_not_second_click(self):
+        path=("Tires","LeftFront","ColdPressure")
+        setup=deepcopy(BASE)
+        setup["Tires"]["LeftFront"]["ColdPressure"]="20.0 psi"
+        setup["Tires"]["RightFront"]={"ColdPressure":"21.0 psi"}
+        changed=deepcopy(setup)
+        changed["Tires"]["LeftFront"]["ColdPressure"]="144.8 kPa"
+        changed["Tires"]["RightFront"]["ColdPressure"]="144.8 kPa"
+        self.cal.start(snapshot(setup),path)
+        self.cal.observe_one_click(
+            snapshot(changed),user_attests_one_click=True
+        )
+        # Front right is physically unchanged; no second click is inferred.
+
+    def test_restore_requires_original_physical_pressure(self):
+        path=("Tires","LeftFront","ColdPressure")
+        before=deepcopy(BASE)
+        before["Tires"]["LeftFront"]["ColdPressure"]="20.0 psi"
+        self.cal.start(snapshot(before),path)
+        changed=deepcopy(before)
+        changed["Tires"]["LeftFront"]["ColdPressure"]="144.8 kPa"
+        self.cal.observe_one_click(
+            snapshot(changed),user_attests_one_click=True
+        )
+        with self.assertRaisesRegex(ValueError,"not restored"):
+            self.cal.confirm_restored(snapshot(changed))
 
     def test_rejects_second_independent_control_change(self):
         self.cal.start(snapshot(), PATH)

@@ -1,0 +1,24 @@
+name: Garage Calibration Units Windows Regression
+on:
+  push:
+    branches: [fix/garage-calibration-pressure-units-v0910]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Python source compile
+        run: python -m compileall -q .
+      - name: Full regression tests including PSI / kPa changes
+        run: python -m unittest discover -v
+      - name: Windows desktop UI smoke (calibration display)
+        env:
+          RACE_ENGINEER_UI_SMOKE: '1'
+        run: python main.py
