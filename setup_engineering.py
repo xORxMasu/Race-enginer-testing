@@ -165,6 +165,7 @@ def engineering_metrics(setup, vehicle_parameters=None):
             for corner, item in fields.items()
         },
         "spring_rate_share_front_pct": None,
+        "theoretical_spring_sensitivity": {},
         "spring_balance_basis": "raw spring-rate ratio, not wheel or roll stiffness",
         "ride_frequency_hz": {},
         "spring_only_roll_stiffness_nm_per_rad": {},
@@ -187,6 +188,24 @@ def engineering_metrics(setup, vehicle_parameters=None):
         report["spring_rate_share_front_pct"] = round(
             100 * averages["front"] / (averages["front"] + averages["rear"]), 2
         )
+        # This varies ONLY one axle's effective spring rate in an abstract
+        # linear model, not an iRacing-selectable number or a grip prediction.
+        for axle in ("front", "rear"):
+            for factor in (0.95, 1.05):
+                changed = dict(averages)
+                changed[axle] *= factor
+                name = axle + ("_minus_5pct" if factor < 1 else "_plus_5pct")
+                report["theoretical_spring_sensitivity"][name] = {
+                    "front_raw_rate_share_pct": round(
+                        100 * changed["front"] /
+                        (changed["front"] + changed["rear"]), 2
+                    ),
+                    "changed_axle_linear_ride_frequency_delta_pct": round(
+                        100 * (math.sqrt(factor) - 1), 2
+                    ),
+                    "known_legal_garage_setting": False,
+                    "predicted_lap_time_s": None,
+                }
 
     wheel_rates = {}
     for axle in ("front", "rear"):
@@ -477,6 +496,15 @@ def readable_engineering_report(report):
             axle + " " + str(hz) + " Hz"
             for axle, hz in physics["ride_frequency_hz"].items()
         ))
+    if physics["theoretical_spring_sensitivity"]:
+        front = physics["theoretical_spring_sensitivity"]
+        lines.append(
+            "THEORY ONLY: front springs -5% -> raw front share " +
+            str(front["front_minus_5pct"]["front_raw_rate_share_pct"]) +
+            "%; +5% -> " +
+            str(front["front_plus_5pct"]["front_raw_rate_share_pct"]) +
+            "%. Neither change is a verified garage setting."
+        )
     if physics["spring_only_roll_front_share_pct"] is not None:
         lines.append(
             "SPRING-ONLY roll share front: " +
