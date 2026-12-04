@@ -245,6 +245,51 @@ def load_legal_profile(path):
     return profile
 
 
+def current_session_plan(setup, *, car, track, session_num,
+                         goal="balanced", session_type="race",
+                         profile=None, findings=(), in_garage=False):
+    """Use exact car, track and SDK session ID to scope local garage evidence.
+
+    The explicit profile must be captured by the user in the SAME current
+    garage session. It is never populated automatically from setup readouts.
+    """
+    profile = profile if isinstance(profile, dict) else {}
+    matched = (
+        car_id(car) is not None
+        and profile.get("car_id") == car_id(car)
+        and _normalize(profile.get("track")) == _normalize(track)
+        and profile.get("session_num") == session_num
+        and profile.get("verified_current_session") is True
+        and profile.get("session_open") is True
+        and in_garage
+    )
+    choices = profile.get("options", []) if matched else ()
+    verified_directions = {
+        tuple(item["path"]): item.get("stiffness_direction")
+        for item in choices
+        if isinstance(item, dict) and isinstance(item.get("path"), list)
+    }
+    # Assessment logic is the gate for recurring clean-lap observations.
+    from setup_assessment import rank_investigations
+    ranked = rank_investigations(findings, car=car)
+    topics = {
+        {"front grip": "front_grip",
+         "rear traction": "rear_traction",
+         "braking stability": "braking_stability"}.get(
+             str(item.get("setting", "")).lower()
+         )
+        for item in ranked
+    }
+    topics.discard(None)
+    result = build_candidate(
+        setup, car=car, track=track, goal=goal,
+        session_type=session_type, options=choices, open_setup=matched,
+        verified_directions=verified_directions, supported_topics=topics,
+    )
+    result["live_profile_matched"] = matched
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Build a baseline-preserving offline V8 setup trial plan."
