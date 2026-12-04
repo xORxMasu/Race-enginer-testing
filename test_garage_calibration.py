@@ -257,7 +257,7 @@ class GarageCalibrationTests(unittest.TestCase):
 
     def test_supported_signed_numeric_parsing(self):
         self.assertEqual(numeric("-4.5 deg"),(-4.5,"deg"))
-        self.assertEqual(numeric("+0.039 \""),(.039,""))
+        self.assertEqual(numeric("+0.039 \""),(.039,'"'))
         self.assertIsNone(numeric("NaN deg"))
         self.assertIsNone(numeric("unavailable"))
 
