@@ -1339,12 +1339,14 @@ ui.set_admin_callbacks(
 
 def on_live_calibration_saved(_profile):
     # The SDK remains authoritative; the app never changes the garage.
+    global garage_sheet_identity
+    garage_sheet_identity = None
     refresh_setup()
     refresh_smart_advisor()
 
 
 def on_live_calibration_trial(report):
-    global live_calibrated_trial
+    global live_calibrated_trial, garage_sheet_identity
     selected = (report.get("numeric_trials") or ())
     if selected:
         live = live_garage_snapshot()
@@ -1356,6 +1358,7 @@ def on_live_calibration_trial(report):
         }
     else:
         live_calibrated_trial = None
+    garage_sheet_identity = None
     refresh_setup()
     refresh_smart_advisor()
 
@@ -1681,6 +1684,16 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 )
                 ui.engineering_goal.set("balanced")
                 ui._engineering_goal_changed()
+                # The real Windows UI must expose the new non-modal wizard,
+                # and refuse to capture data while iRacing is disconnected.
+                ui.calibrate_garage_button.invoke()
+                calibration_windows = [
+                    child for child in app.winfo_children()
+                    if isinstance(child, tk.Toplevel)
+                    and "Live Garage Calibration" in child.title()
+                ]
+                assert calibration_windows, "Live garage calibration wizard did not open"
+                calibration_windows[0].destroy()
                 assert "engineering_preview" in data, "Engineering metrics were not exported"
                 assert data["engineering_preview"]["safe_to_apply_without_live_validation"] is False
                 assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
