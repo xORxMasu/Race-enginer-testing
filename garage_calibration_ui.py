@@ -6,6 +6,7 @@ to iRacing or native .sto files. Save only locally attested observations.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
+from units import garage_value
 
 from advanced_setup_diagnosis import ISSUE_TO_EXPERIMENT, verified_numeric_trial_previews
 from garage_calibration import (
@@ -32,7 +33,7 @@ FRIENDLY_ISSUES = {
 class CalibrationWizard:
     """One instance can remain open while the iRacing garage receives clicks."""
     def __init__(self, root, *, snapshot_provider, profile_path, runtime_id,
-                 on_trial=None, on_save=None):
+                 on_trial=None, on_save=None, display_unit_system="Metric"):
         self.provider = snapshot_provider
         self.profile_path = profile_path
         self.capture = LiveGarageCalibration(runtime_id=runtime_id)
@@ -40,6 +41,9 @@ class CalibrationWizard:
         self.on_save = on_save
         self.controls = []
         self.selected = tk.StringVar(master=root)
+        self.display_units = tk.StringVar(
+            master=root, value="US" if display_unit_system == "US" else "Metric"
+        )
         self.mapping = tk.StringVar(master=root, value="")
         self.issue = tk.StringVar(master=root)
         self.one_click = tk.BooleanVar(master=root, value=False)
@@ -47,7 +51,7 @@ class CalibrationWizard:
         self.confirm_issue = tk.BooleanVar(master=root, value=False)
         self.top = tk.Toplevel(root)
         self.top.title("Race Engineer — Live Garage Calibration")
-        self.top.geometry("830x745")
+        self.top.geometry("830x790")
         self.top.minsize(680, 610)
         self.top.configure(bg="#10101c")
         self.top.protocol("WM_DELETE_WINDOW", self.close)
@@ -71,7 +75,24 @@ class CalibrationWizard:
             "The wizard observes ONE genuine iRacing click, then verifies "
             "restoration. It NEVER changes your car automatically.",
             color="#c5b2e4",
-        ).pack(fill="x", pady=(0, 12))
+        ).pack(fill="x", pady=(0, 5))
+        units_row = tk.Frame(shell, bg="#10101c")
+        units_row.pack(fill="x", pady=(0, 8))
+        self._label(units_row, "Wizard display:", color="#d8d2e9").pack(
+            side="left", padx=(0, 9)
+        )
+        for caption, code in (("US / PSI", "US"), ("Metric / kPa", "Metric")):
+            tk.Radiobutton(
+                units_row, text=caption, variable=self.display_units,
+                value=code, command=self._display_units_changed,
+                bg="#10101c", fg="#e9e5f4", selectcolor="#292442",
+                activebackground="#10101c", activeforeground="#e9e5f4",
+            ).pack(side="left", padx=(0, 10))
+        self._label(
+            shell, "Units affect display only; raw iRacing SDK values are "
+            "shown alongside conversions and remain authoritative.",
+            size=9, color="#b9afce",
+        ).pack(fill="x", pady=(0, 9))
 
         self._label(shell, "1 — Select a control visible in the CURRENT LIVE GARAGE",
                     bold=True).pack(fill="x", pady=(0, 5))
@@ -88,7 +109,7 @@ class CalibrationWizard:
                                         color="#c8cbda")
         self.current_info.pack(fill="x", pady=(0, 10))
 
-        self._label(shell, "2 — Capture starting value, then make ONE click in iRacing",
+        self._label(shell, "2 — Make ONE click in iRacing, press Apply, then capture the change",
                     bold=True).pack(fill="x", pady=(0, 6))
         actions = tk.Frame(shell, bg="#10101c")
         actions.pack(fill="x", pady=(0, 3))
@@ -162,18 +183,39 @@ class CalibrationWizard:
             raise ValueError("Go to the actual iRacing garage, not the track.")
         return snapshot
 
+    def _display(self, value):
+        """Convert for display only; the SDK/legal values stay unmodified."""
+        raw = str(value)
+        rendered = garage_value(raw, self.display_units.get())
+        return rendered + " (SDK " + raw + ")" if rendered != raw else raw
+
+    def _display_units_changed(self):
+        self.refresh_controls()
+
     def refresh_controls(self):
+        old_path = next(
+            (x["path"] for x in self.controls
+             if x["label"] == self.selected.get()), None
+        )
         try:
             snapshot = self._snapshot()
             self.controls = control_choices(snapshot["setup"],
                                             car=snapshot["car"], track=snapshot["track"])
+            for item in self.controls:
+                item["label"] = (
+                    " › ".join(item["path"]) + "   [" +
+                    self._display(item["value"]) + "]"
+                )
         except (ValueError, TypeError, KeyError) as exc:
             self.controls = []
             self.current_info.configure(text=str(exc))
         labels = [x["label"] for x in self.controls]
-        old = self.selected.get()
+        chosen = next(
+            (x["label"] for x in self.controls if x["path"] == old_path),
+            labels[0] if labels else "",
+        )
         self.control_box.configure(values=labels)
-        self.selected.set(old if old in labels else labels[0] if labels else "")
+        self.selected.set(chosen)
         self._field_selected()
 
     def _chosen(self):
@@ -191,7 +233,7 @@ class CalibrationWizard:
             self.mapping.set("")
             return
         self.current_info.configure(
-            text="Actual imported SDK value: " + item["value"] +
+            text="Current: " + self._display(item["value"]) +
             "   |   Family: " + str(item["family"]) +
             "   |   Not yet independently verified editable."
         )
@@ -216,8 +258,8 @@ class CalibrationWizard:
             self.restored.set(False)
             self.result.configure(
                 text=("Started: " + " › ".join(report["path"]) +
-                      " = " + report["current"] +
-                      ". Make ONE click in iRacing, then press B."),
+                      " = " + self._display(report["current"]) +
+                      ". Make ONE click in iRacing, press Apply, then press B."),
                 fg="#b6d5ff",
             )
         self._handle(action)
@@ -228,9 +270,9 @@ class CalibrationWizard:
                 self._snapshot(), user_attests_one_click=self.one_click.get()
             )
             self.result.configure(
-                text="Observed " + report["current"] + " → " +
-                     report["observed_one_click"] +
-                     ". RESTORE original in iRacing, then press C.",
+                text="Observed " + self._display(report["current"]) + " → " +
+                     self._display(report["observed_one_click"]) +
+                     ". RESTORE original in iRacing, press Apply, then press C.",
                 fg="#b6d5ff",
             )
         self._handle(action)
@@ -239,7 +281,7 @@ class CalibrationWizard:
         def action():
             report = self.capture.confirm_restored(self._snapshot())
             self.result.configure(
-                text="SDK confirms restoration to " + report["restored"] +
+                text="SDK confirms restoration to " + self._display(report["restored"]) +
                      ". Confirm restoration and save this witnessed pair of options.",
                 fg="#b6d5ff",
             )
@@ -270,6 +312,9 @@ class CalibrationWizard:
                 text="Saved " + " › ".join(report["entry"]["path"]) +
                      ": two observed one-click values, original restored. " +
                      str(len(profile["options"])) + " locally captured controls. " +
+                     ("Mixed PSI/kPa display units during capture; verify stable units "
+                      "for an exact numeric trial. "
+                      if report["entry"].get("mixed_units_at_capture") else "") +
                      ("Physical mapping still UNKNOWN." if not self.mapping.get()
                       else "Physical direction user-attested; trial remains unproven."),
                 fg="#b3f3c6",
@@ -312,7 +357,7 @@ class CalibrationWizard:
                 trial = report["numeric_trials"][0]
                 changes = " ; ".join(
                     " › ".join(x["path"]) + " " +
-                    x["old"] + " → " + x["test"]
+                    self._display(x["old"]) + " → " + self._display(x["test"])
                     for x in trial["garage_changes"]
                 )
                 self.result.configure(
