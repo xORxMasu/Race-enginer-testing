@@ -21,7 +21,7 @@ class GarageCatalogTests(unittest.TestCase):
         )
 
     def test_every_export_field_has_exact_path_and_observed_value(self):
-        self.assertEqual(self.catalog["field_count"], 12)
+        self.assertEqual(self.catalog["field_count"], 13)
         assert all(isinstance(x["path"], list) and x["value"] for x in self.catalog["fields"])
         spring = next(x for x in self.catalog["fields"] if x["path"] == [
             "Chassis", "LeftFront", "SpringRate"
