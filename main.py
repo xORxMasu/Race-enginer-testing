@@ -160,7 +160,7 @@ keys = [
     "RFtempCL", "RFtempCM", "RFtempCR", "LRtempCL",
     "LRtempCM", "LRtempCR", "RRtempCL", "RRtempCM",
     "RRtempCR", "LFshockDefl", "RFshockDefl",
-    "LRshockDefl", "RRshockDefl", "IsOnTrack", "OnPitRoad",
+    "LRshockDefl", "RRshockDefl", "IsOnTrack", "OnPitRoad", "DisplayUnits",
     *[item for item in OPTIONAL_CHANNELS if item not in (
         "LFshockDefl", "RFshockDefl", "LRshockDefl", "RRshockDefl")],
 ]
@@ -697,6 +697,7 @@ def live_garage_snapshot():
         # Pit road alone is not enough for an editable garage state.
         "in_garage": vals.get("IsOnTrack") is False,
         "setup": latest.get("setup"),
+        "display_units": vals.get("DisplayUnits"),
     }
 
 
@@ -1368,6 +1369,7 @@ def open_live_calibration():
         app, snapshot_provider=live_garage_snapshot,
         profile_path=ROOT / "garage_legal_options.json",
         runtime_id=calibration_runtime_id,
+        unit_system_provider=current_units,
         on_save=on_live_calibration_saved,
         on_trial=on_live_calibration_trial,
     )
