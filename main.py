@@ -421,6 +421,25 @@ def offline_replay_rows(groups):
             "No verified legal increment; do not enter a guessed value."
         )
         row["provisional"] = True
+    # Do not discard the native O/M/I and tire wear lists: the scalar garage
+    # table alone misses these useful AFTER-RUN alignment observations.
+    wide = offline_replay_data.get("multi_system_garage_review") or {}
+    for corner, tread in (wide.get("post_run_tread_evidence") or {}).items():
+        path = ("Chassis", corner, "Camber")
+        row = by_path.get(path)
+        if row is None or row.get("reason"):
+            continue
+        row["suggested"] = "Inspect only — tire data; no verified target"
+        wear = tread.get("inside_has_more_wear_by_pct_points")
+        row["reason"] = (
+            "ACTUAL GARAGE TIRE SNAPSHOT: inside-to-outside temperature " +
+            f"{tread['inside_minus_outside_c']:+.1f} C; " +
+            ("inside tread remaining is " + str(wear) +
+             " percentage points lower than outside. " if wear is not None else "") +
+            "Review camber alongside toe, tire pressure, track loading and tire history. "
+            "Not proof camber is wrong and not a legal numeric click."
+        )
+        row["provisional"] = True
     return groups
 
 
