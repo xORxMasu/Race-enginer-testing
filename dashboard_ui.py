@@ -137,6 +137,7 @@ class Dashboard:
         self.on_setup_mode_change = None
         self.on_import_setup = None
         self.on_export_control_audit = None
+        self.on_ibt_replay = None
         self.on_engineering_goal_change = None
         self.engineering_goal = tk.StringVar(master=root, value="balanced")
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
@@ -542,6 +543,12 @@ class Dashboard:
             )
             control.pack(side="left", padx=(0, 5))
             self.engineering_goal_buttons[option] = control
+        self.import_ibt_button = action_button(
+            goal_row, "Replay .ibt Laps",
+            command=lambda: self.on_ibt_replay() if self.on_ibt_replay else None,
+            compact=True,
+        )
+        self.import_ibt_button.pack(side="right", padx=(12, 2))
 
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
@@ -577,7 +584,7 @@ class Dashboard:
         self.garage_guide = tk.Frame(self.sheet_container, bg=BG, width=322)
         self.garage_guide.pack(side="right", fill="y", padx=(12, 0))
         self.garage_guide.pack_propagate(False)
-        guide_card = panel(self.garage_guide, "PRIMARY RECOMMENDATION",
+        guide_card = panel(self.garage_guide, "PRIMARY INVESTIGATION",
                            "Follow the exact field path in your iRacing garage",
                            accent=True)
         guide_card.pack(fill="x", pady=(3, 12))
@@ -749,6 +756,9 @@ class Dashboard:
     def set_import_setup_callback(self, callback):
         self.on_import_setup = callback
 
+    def set_ibt_replay_callback(self, callback):
+        self.on_ibt_replay = callback
+
     def set_export_control_audit_callback(self, callback):
         self.on_export_control_audit = callback
 
@@ -846,8 +856,8 @@ class Dashboard:
         top.pack(fill="x", padx=4, pady=(3, 10))
         mklabel(
             top,
-            "CURRENT = reported garage value    •    SUGGESTED = test candidate    "
-            "•    Purple rows = proposed adjustment",
+            "CURRENT = actual garage value    •    SUGGESTED = verified target or inspection    "
+            "•    Purple rows = areas to review, not necessarily changes",
             10, MUTED, bg=SURFACE, wraplength=950, justify="left"
         ).pack(fill="x", padx=13, pady=(11, 12))
         if not sections:
@@ -873,7 +883,7 @@ class Dashboard:
             card = panel(
                 columns, section.upper(),
                 f"{len(rows)} iRacing settings"
-                + (f"  •  {count} proposed test(s)" if count else ""),
+                + (f"  •  {count} highlighted review(s)" if count else ""),
                 accent=bool(count))
             card.grid(
                 row=section_index // 2, column=section_index % 2,

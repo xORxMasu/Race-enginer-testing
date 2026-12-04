@@ -28,6 +28,7 @@ from offline_setup_builder import current_session_plan, build_from_export, load_
 from iracing_setup_export import parse_export
 from garage_control_catalog import catalog_setup, export_catalog_bundle
 from setup_engineering import what_if_trials, readable_engineering_report
+from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from v8_garage_profiles import car_id
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
@@ -35,7 +36,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.6-beta"
+VERSION = "0.9.7-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -103,6 +104,7 @@ record = False
 session = ""
 latest = {}
 offline_document = None
+offline_replay_data = None
 last_commit = 0
 last_try = 0
 count = 0
@@ -384,6 +386,39 @@ def refresh_diagnostics():
     show_text(comparison_text, position_analyzer.report())
 
 
+def offline_replay_rows(groups):
+    """Highlight real-garage field locations, but NEVER a guessed click.
+
+    Below the three-lap evidence gate the row is explicitly preliminary.
+    """
+    if not (offline_document and offline_replay_data):
+        return groups
+    by_path = {
+        tuple(row["path"]): row
+        for values in groups.values() for row in values
+    }
+    already = set()
+    for observation in offline_replay_data.get("garage_review", ()):
+        topic = observation["topic"]
+        if topic in already or not observation["garage_field_exists"]:
+            continue
+        path = tuple(observation["garage_path"])
+        row = by_path.get(path)
+        if row is None:
+            continue
+        already.add(topic)
+        row["suggested"] = "Inspect only — no verified target"
+        row["reason"] = (
+            "ACTUAL RECORDED IBT: " + str(observation["votes"]) + "/" +
+            str(observation["observed_laps"]) + " clean laps flagged " +
+            topic.lower() + ". " + observation["experimental_direction"] +
+            ". This is only a possible direction, not a proven problem. "
+            "No verified legal increment; do not enter a guessed value."
+        )
+        row["provisional"] = True
+    return groups
+
+
 def refresh_garage_sheet(force=False):
     """Present actual iRacing CarSetup values beside cautious proposals."""
     global garage_sheet_identity
@@ -401,12 +436,12 @@ def refresh_garage_sheet(force=False):
     if not force and digest == garage_sheet_identity:
         return
     garage_sheet_identity = digest
-    groups = setup_plan.rows(setup, live_findings)
+    groups = offline_replay_rows(setup_plan.rows(setup, live_findings))
     ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
     if total:
         setup_sheet_status.configure(
-            text=f"{total} garage values   •   {proposed} provisional proposals   •   "
+            text=f"{total} garage values   •   {proposed} highlighted investigations   •   "
                  f"Setup revision {setup_tracker.revision}"
         )
     else:
@@ -435,7 +470,7 @@ ui.set_setup_mode_callback(change_setup_mode)
 
 def import_offline_setup():
     """Open actual iRacing exported HTML in the existing setup screen."""
-    global latest, offline_document, garage_sheet_identity
+    global latest, offline_document, offline_replay_data, garage_sheet_identity
     if ir.is_initialized and ir.is_connected:
         messagebox.showinfo(
             "Live iRacing session",
@@ -459,6 +494,12 @@ def import_offline_setup():
             "This builder currently targets the 2014 Holden VF and 2014 Ford FG."
         )
         return
+    if offline_replay_data and (
+        car_id(offline_replay_data.get("car")) != car_id(document["car"])
+        or str(offline_replay_data.get("track", "")).casefold().replace(" ", "")
+        != str(document["track"]).casefold().replace(" ", "")
+    ):
+        offline_replay_data = None
     offline_document = document
     latest = {
         "car": document["car"], "car_path": document["car"],
@@ -478,6 +519,54 @@ def import_offline_setup():
 
 
 ui.set_import_setup_callback(import_offline_setup)
+
+
+def import_recorded_ibt():
+    """Analyze a saved genuine IBT locally; do not require live iRacing.
+
+    This is intentionally not an AI API call. It uses exact user recorded
+    frames and the same CornerAnalyzer and DynamicsAnalyzer as the live app.
+    """
+    global offline_replay_data, garage_sheet_identity
+    if ir.is_initialized and ir.is_connected:
+        messagebox.showinfo("Live iRacing", "Disconnect before importing offline replay data.")
+        return
+    if offline_document is None:
+        messagebox.showinfo(
+            "Import a garage baseline first",
+            "Start with Import .htm Setup, then Replay .ibt Laps. "
+            "This keeps the recorded car and track matched to the garage values."
+        )
+        return
+    path = filedialog.askopenfilename(
+        title="Replay iRacing recorded telemetry (.ibt)",
+        filetypes=[("iRacing recorded telemetry", "*.ibt"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    status.configure(text="Analyzing recorded IBT locally...", fg="#c084fc")
+    app.update_idletasks()
+    try:
+        report = analyze_ibt_file(path, setup_document=offline_document)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        messagebox.showerror("Cannot replay IBT", str(exc))
+        status.configure(text="IBT import rejected", fg="#fca5a5")
+        return
+    offline_replay_data = report
+    garage_sheet_identity = None
+    refresh_setup()
+    refresh_smart_advisor()
+    refresh_setup_results()
+    ui.show_page("Setup Engineer")
+    ui.show_sheet("Recommendations")
+    status.configure(
+        text=f"REAL IBT: {len(report['recording_full_laps'])} complete laps replayed offline",
+        fg="#86efac",
+    )
+
+
+ui.set_ibt_replay_callback(import_recorded_ibt)
+
 
 
 def export_garage_audit():
@@ -519,6 +608,9 @@ def export_garage_audit():
     except (OSError, ValueError) as exc:
         messagebox.showerror("Garage audit export failed", str(exc))
         return
+    if offline_replay_data:
+        bundle["real_recorded_lap_evidence"] = offline_replay_data
+        Path(path).write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
     summary = bundle["catalog"]
     status.configure(
         text=f"Garage audit saved: {summary['field_count']} observed fields",
@@ -543,10 +635,13 @@ def refresh_dynamics():
 
 
 def refresh_setup_results():
-    ui.render_results(results_report(
+    main_result = results_report(
         experiment_before, experiment_after, experiment_changes,
         mode=setup_plan.mode, note=setup_plan.note,
-    ))
+    )
+    if offline_replay_data is not None:
+        main_result = recommendation_report(offline_replay_data) +             "\n\n" + main_result
+    ui.render_results(main_result)
 
 
 def build_engineering_preview():
@@ -578,7 +673,9 @@ def build_engineering_preview():
         car=latest.get("car_path") or latest.get("car"),
         track=latest.get("track") or "",
         profile=profile, goal=ui.engineering_goal.get(),
-        handling_topics=(observations if offline_document is None else ()),
+        handling_topics=(observations if offline_document is None else
+                         offline_replay_data.get("corner_findings", ())
+                         if offline_replay_data else ()),
     )
     try:
         result = what_if_trials(
@@ -637,7 +734,9 @@ def refresh_setup(*_args):
     current_track = latest.get("track", "Not connected") if latest else "Not connected"
     live_findings, _ = corner_analyzer.findings()
     findings = setup_plan.findings(live_findings)
-    groups = setup_plan.rows(latest.get("setup") if latest else None, live_findings)
+    groups = offline_replay_rows(
+        setup_plan.rows(latest.get("setup") if latest else None, live_findings)
+    )
     builder = build_live_candidate()
     if builder and builder.get("changes"):
         for change in builder["changes"]:
@@ -651,6 +750,29 @@ def refresh_setup(*_args):
                         )
                         row["provisional"] = True
     ui.update_recommendation(findings, name, current_track, groups)
+    # The primary garage guide must use the first ranked ACTUAL IBT topic,
+    # rather than whichever grouped garage section happens to render first.
+    if offline_document and offline_replay_data:
+        candidate = next((item for item in offline_replay_data.get("garage_review", ())
+                          if item.get("garage_field_exists")), None)
+        if candidate:
+            ui.garage_guide_title.configure(
+                text=candidate["topic"] + " — PRELIMINARY IBT REVIEW"
+            )
+            ui.garage_guide_path.configure(
+                text="IRACING GARAGE LOCATION\n" +
+                "  ›  ".join(candidate["garage_path"])
+            )
+            ui.garage_guide_values.configure(
+                text="CURRENT   " + str(candidate["current_value"]) +
+                "\nSUGGESTED   Inspect only — not a legal click"
+            )
+            ui.garage_guide_steps.configure(
+                text="Observed on " + str(candidate["votes"]) + "/" +
+                str(candidate["observed_laps"]) + " clean recorded laps.\n\n" +
+                candidate["experimental_direction"] + ".\n\n" +
+                "NOT YET A VERIFIED HANDLING CAUSE OR LEGAL NUMERIC SETTING."
+            )
     ui.plan_status.configure(text=setup_plan.note)
     ui.next_setup_button.configure(
         state="normal" if (
@@ -855,6 +977,50 @@ def refresh_smart_advisor():
                     text="OFFLINE WHAT-IF ONLY — NOT VERIFIED IN LIVE GARAGE\n"
                     + first["topic"] + ": " + changes
                 )
+    if setup_plan.mode == "Build Setup" and offline_replay_data is not None:
+        recorded = offline_replay_data
+        ui.plan_status.configure(
+            text="REPLAYING REAL iRacing .ibt — " +
+            str(len(recorded["recording_full_laps"])) +
+            " quality-gated complete laps from " + recorded["track"] +
+            ".\n3-lap handling-evidence gate: " +
+            ("SATISFIED" if recorded["meets_three_lap_gate"]
+             else "NOT YET SATISFIED — preliminary only") +
+            ".\nCar/track matched, but the IBT cannot prove the exact .sto in use."
+        )
+        times = ", ".join(
+            "#" + str(lap["lap"]) + " " +
+            f"{int(lap['duration_seconds']//60)}:"
+            f"{lap['duration_seconds']%60:06.3f}"
+            for lap in recorded["recording_full_laps"]
+        )
+        ui.goal_value.configure(
+            text="REAL RECORDED HOLDEN LAPS\n" + times +
+            "\nThese are recorded timing estimates, not simulated lap times."
+        )
+        priorities = recorded.get("garage_review", [])
+        if priorities:
+            row = priorities[0]
+            ui.changes_value.configure(
+                text="POSSIBLE SETUP REVIEW — NOT A VERIFIED CHANGE\n" +
+                " / ".join(row["garage_path"]) +
+                "\nCURRENT: " + str(row["current_value"]) +
+                "   SUGGESTED: INSPECT ONLY\n" +
+                row["experimental_direction"]
+            )
+        else:
+            ui.changes_value.configure(
+                text="NO REPEATED HANDLING SIGNAL DETECTED. "
+                "Current garage baseline remains unchanged."
+            )
+        if engineer:
+            ui.expected_value.configure(
+                text=readable_engineering_report(engineer) +
+                "\nREAL IBT: " + str(len(recorded["corner_findings"])) +
+                " measured recurring steering signals; " +
+                str(len(recorded["eligible_investigations"])) +
+                " promoted investigations. No exact garage values approved."
+            )
 
 
 ui.set_engineering_goal_callback(
@@ -874,7 +1040,7 @@ refresh_diagnostics()
 
 
 def tick():
-    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document
+    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data
     global experiment_before, experiment_after, experiment_changes
     now = time.monotonic()
     try:
@@ -886,6 +1052,7 @@ def tick():
         if ir.is_initialized and ir.is_connected:
             if offline_document is not None:
                 offline_document = None
+                offline_replay_data = None
                 garage_sheet_identity = None
             ir.freeze_var_buffer_latest()
             try:
@@ -1015,7 +1182,11 @@ def tick():
             position_analyzer.reset()
             corner_analyzer.reset()
             status.configure(
-                text="Offline garage baseline loaded" if offline_document else "Waiting for iRacing...",
+                text=("Actual recorded IBT replay: " +
+                      str(len(offline_replay_data["recording_full_laps"])) +
+                      " full laps") if offline_replay_data else
+                     "Offline garage baseline loaded" if offline_document
+                     else "Waiting for iRacing...",
                 fg="#86efac" if offline_document else "#c084fc",
             )
             ui.sidebar_session.configure(
