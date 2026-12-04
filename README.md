@@ -10,6 +10,20 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.10-beta: PSI/kPa garage calibration correction
+
+The live calibration wizard now has an explicit **US / PSI** or
+**Metric / kPa** display selector (initialized from the app's unit setting).
+The current raw CarSetup value remains visible and remains the only source
+for a captured legal click; changing the display does **not** alter setup
+data or manufacture legal values. Captures now recognize equivalent physical
+pressures when the SDK reports compatible units, and show precise starting/
+current values if there is **no physical change**.
+
+**Press Apply in the real iRacing garage** after the first click and again
+after restoring the original control. The SDK may show the old applied value
+until then. See [calibration guide](docs/GARAGE_CALIBRATION.md).
+
 ## New: Multi-system analysis + Live Garage Calibration (v0.9.9-beta)
 
 The Holden diagnostic engine now reviews camber, caster, toe, tire temperatures,
