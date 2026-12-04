@@ -8,6 +8,7 @@ import time
 import tkinter as tk
 import urllib.error
 import urllib.request
+import uuid
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -29,6 +30,8 @@ from offline_setup_builder import current_session_plan, build_from_export, load_
 from iracing_setup_export import parse_export
 from garage_control_catalog import catalog_setup, export_catalog_bundle
 from setup_engineering import what_if_trials, readable_engineering_report
+from garage_calibration import load_runtime_profile, normalize as calibration_norm
+from garage_calibration_ui import CalibrationWizard
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
 from v8_garage_profiles import car_id
@@ -38,7 +41,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.8-beta"
+VERSION = "0.9.9-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -108,6 +111,8 @@ session = ""
 latest = {}
 offline_document = None
 offline_replay_data = None
+calibration_runtime_id = uuid.uuid4().hex
+live_calibrated_trial = None
 admin_inventory = None
 admin_iracing_folder = None
 last_commit = 0
@@ -461,6 +466,18 @@ def refresh_garage_sheet(force=False):
         return
     garage_sheet_identity = digest
     groups = offline_replay_rows(setup_plan.rows(setup, live_findings))
+    trial = current_calibrated_trial()
+    if trial:
+        for change in trial["garage_changes"]:
+            for section in groups.values():
+                for row in section:
+                    if tuple(row["path"]) == tuple(change["path"]):
+                        row["suggested"] = change["test"]
+                        row["reason"] = (
+                            "LIVE USER-ATTESTED ONE-STEP TEST, not a proven "
+                            "handling improvement. " + trial["why"]
+                        )
+                        row["provisional"] = True
     ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
     if total:
@@ -668,6 +685,64 @@ def refresh_setup_results():
     ui.render_results(main_result)
 
 
+def live_garage_snapshot():
+    """Expose only the CURRENT live SDK garage, never an offline .htm value."""
+    vals = latest.get("telemetry") or {}
+    return {
+        "connected": bool(ir.is_initialized and ir.is_connected)
+                     and offline_document is None,
+        "car": latest.get("car_path") or latest.get("car"),
+        "track": latest.get("track"),
+        "session_num": vals.get("SessionNum"),
+        # Pit road alone is not enough for an editable garage state.
+        "in_garage": vals.get("IsOnTrack") is False,
+        "setup": latest.get("setup"),
+    }
+
+
+def current_calibrated_trial():
+    """Show a numeric trial only in its exact live car/track/session.
+
+    Also validate every old value still matches the current SDK reading. If
+    ANY dependency or stale value changes, the test card is withdrawn.
+    """
+    if not isinstance(live_calibrated_trial, dict):
+        return None
+    live = live_garage_snapshot()
+    if not live.get("connected") or not live.get("in_garage"):
+        return None
+    profile_file = ROOT / "garage_legal_options.json"
+    profile = load_runtime_profile(
+        profile_file, runtime_id=calibration_runtime_id, snapshot=live
+    )
+    if not profile:
+        return None
+    trial = live_calibrated_trial.get("trial")
+    if not isinstance(trial, dict) or not trial.get("has_current_session_user_attestation"):
+        return None
+    if live_calibrated_trial.get("identity") != (
+        car_id(live.get("car")), calibration_norm(live.get("track")),
+        live.get("session_num"),
+    ):
+        return None
+    fields = dict(flatten_setup(live["setup"]))
+    changes = trial.get("garage_changes") or ()
+    if not changes:
+        return None
+    for change in changes:
+        path = tuple(change.get("path") or ())
+        if fields.get(path) != change.get("old"):
+            return None
+        if not any(
+            tuple(item.get("path") or ()) == path and
+            item.get("current_at_capture") == change["old"] and
+            change.get("test") in item.get("values", ())
+            for item in profile.get("options", ())
+        ):
+            return None
+    return trial
+
+
 def build_engineering_preview():
     """Offline physics and ranked what-if data, never a claimed fast setup.
 
@@ -736,10 +811,10 @@ def build_live_candidate():
         report["engineering"] = build_engineering_preview()
         return report
     profile_file = ROOT / "garage_legal_options.json"
-    try:
-        profile = load_legal_profile(profile_file) if profile_file.is_file() else {}
-    except (OSError, ValueError, TypeError):
-        profile = {}
+    profile = load_runtime_profile(
+        profile_file, runtime_id=calibration_runtime_id,
+        snapshot=live_garage_snapshot()
+    )
     telemetry = latest.get("telemetry") or {}
     findings, _ = corner_analyzer.findings()
     result = current_session_plan(
@@ -769,11 +844,45 @@ def refresh_setup(*_args):
                     if tuple(row["path"]) == tuple(change["path"]):
                         row["suggested"] = change["proposed"]
                         row["reason"] = (
-                            "Verified adjacent garage option; engineering trial only. "
+                            "User-attested adjacent garage option; conditional test only. "
                             + change["reason"] + " Compare real laps before keeping."
                         )
                         row["provisional"] = True
+    trial = current_calibrated_trial()
+    if trial:
+        for change in trial["garage_changes"]:
+            for section in groups.values():
+                for row in section:
+                    if tuple(row["path"]) == tuple(change["path"]):
+                        row["suggested"] = change["test"]
+                        row["reason"] = (
+                            "USER-ATTESTED LIVE GARAGE 1-CLICK TRIAL — " +
+                            trial["why"] + " Cause unproven; no automatic application."
+                        )
+                        row["provisional"] = True
     ui.update_recommendation(findings, name, current_track, groups)
+    if trial:
+        paths = [" › ".join(x["path"]) for x in trial["garage_changes"]]
+        copies = [
+            x["old"] + "  →  " + x["test"]
+            for x in trial["garage_changes"]
+        ]
+        ui.garage_guide_title.configure(
+            text="CALIBRATED ONE-STEP EXPERIMENT — " + trial["family"]
+        )
+        ui.garage_guide_path.configure(
+            text="VERIFIED PATH(S) IN IRACING GARAGE\n" + "\n".join(paths)
+        )
+        ui.garage_guide_values.configure(
+            text="USER-ATTESTED CURRENT → TEST\n" + "\n".join(copies)
+        )
+        ui.garage_guide_steps.configure(
+            text="1. Save existing setup.\n\n"
+                 "2. Recheck each exact option in the current live garage.\n\n"
+                 "3. Apply this conditional trial manually.\n\n"
+                 "4. Recheck coupled readouts and compare clean laps.\n\n"
+                 "This is not a proven cause or predicted lap-time gain."
+        )
     # The primary garage guide must use the first ranked ACTUAL IBT topic,
     # rather than whichever grouped garage section happens to render first.
     if offline_document and offline_replay_data:
@@ -955,7 +1064,25 @@ def refresh_smart_advisor():
             text="OFFLINE BASELINE — " + ui.engineering_goal.get().title() +
             " engineering preview. No new driving required."
         )
-    if not selected:
+    trial = current_calibrated_trial()
+    if trial:
+        changes = "; ".join(
+            " › ".join(x["path"]) + ": " + x["old"] +
+            " → " + x["test"] for x in trial["garage_changes"]
+        )
+        ui.goal_value.configure(
+            text="USER-CONFIRMED SYMPTOM — calibration does not prove a fault"
+        )
+        ui.changes_value.configure(
+            text="CONDITIONAL VERIFIED-CHOICE TEST\n" + changes
+        )
+        ui.expected_value.configure(
+            text=trial["why"] +
+            "\n\nUSER-ATTESTED LIVE GARAGE click and restore. "
+            "One controlled trial only; recheck options, save a backup "
+            "and compare matched clean laps. No predicted gain."
+        )
+    if not selected and not trial:
         ui.goal_value.configure(text=live_status)
         # Show real sensor calculations directly in the visible Setup Engineer
         # card, instead of asking the driver to navigate away while racing.
@@ -1210,6 +1337,42 @@ ui.set_admin_callbacks(
 )
 
 
+def on_live_calibration_saved(_profile):
+    # The SDK remains authoritative; the app never changes the garage.
+    refresh_setup()
+    refresh_smart_advisor()
+
+
+def on_live_calibration_trial(report):
+    global live_calibrated_trial
+    selected = (report.get("numeric_trials") or ())
+    if selected:
+        live = live_garage_snapshot()
+        live_calibrated_trial = {
+            "identity": (car_id(live.get("car")),
+                         calibration_norm(live.get("track")),
+                         live.get("session_num")),
+            "trial": selected[0],
+        }
+    else:
+        live_calibrated_trial = None
+    refresh_setup()
+    refresh_smart_advisor()
+
+
+def open_live_calibration():
+    CalibrationWizard(
+        app, snapshot_provider=live_garage_snapshot,
+        profile_path=ROOT / "garage_legal_options.json",
+        runtime_id=calibration_runtime_id,
+        on_save=on_live_calibration_saved,
+        on_trial=on_live_calibration_trial,
+    )
+
+
+ui.set_garage_calibration_callback(open_live_calibration)
+
+
 ui.set_engineering_goal_callback(
     lambda _goal: (refresh_setup(), refresh_smart_advisor())
 )
@@ -1228,7 +1391,7 @@ refresh_diagnostics()
 
 def tick():
     global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data
-    global experiment_before, experiment_after, experiment_changes
+    global experiment_before, experiment_after, experiment_changes, live_calibrated_trial
     now = time.monotonic()
     try:
         if not ir.is_initialized or not ir.is_connected:
@@ -1278,6 +1441,7 @@ def tick():
             identity = (setup_car, location, vals.get("SessionNum"))
             if setup_plan.identity != identity:
                 experiment_before, experiment_after, experiment_changes = [], [], ()
+                live_calibrated_trial = None
             setup_plan.reset_identity(identity)
             in_garage = vals.get("IsOnTrack") is not True or vals.get("OnPitRoad") is True
             before_findings, _ = corner_analyzer.findings()
@@ -1287,6 +1451,9 @@ def tick():
                 setup_car, location, vals.get("SessionNum"), latest["setup"]
             )
             if setup_changed:
+                # Any real setup edit invalidates the previous test suggestion:
+                # the exact pre-trial baseline is no longer current.
+                live_calibrated_trial = None
                 # Save exact before/after CarSetup readings to the local DB.
                 # These are observed SDK values, not proof of a legal garage
                 # click or any lap-time improvement.
