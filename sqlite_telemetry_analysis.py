@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 
 from v8_garage_profiles import car_id
+from gr86_phase_engine import analyze_phases, phase_report
 
 MAX_DATABASE_BYTES = 350_000_000
 MAX_ROWS = 200_000
@@ -66,6 +67,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
         bins = defaultdict(list)
         lap_series = defaultdict(list)
         track_counts = defaultdict(int)
+        phase_records = []
         for session, captured, payload in connection.execute(
                 "SELECT session,captured,payload FROM samples ORDER BY captured"):
             try:
@@ -76,6 +78,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
                 telemetry = item.get("telemetry")
                 if not isinstance(telemetry, dict):
                     continue
+                phase_records.append((session, captured, item.get("track") or "Unknown", telemetry))
                 for name in CHANNELS:
                     if _number(telemetry.get(name)) is not None:
                         channels[name] += 1
@@ -121,6 +124,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
             connection.close()
     if not counters["matched_samples"] and not lap_summaries:
         raise ValueError("This database contains no supported GR86 telemetry.")
+    phases = analyze_phases(phase_records)
     full_lap_groups = sum(
         1 for series in lap_series.values()
         if len(series) >= 100 and min(series) <= 0.08 and max(series) >= .92)
@@ -155,6 +159,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
         -(x["lateral_abs_mean_ms2"] or 0), -x["samples"]))
     return {
         "source": "Race Engineer local SQLite, real stored samples",
+        "phase_evidence": phases,
         "car_id": expected, "all_database_rows": total_rows,
         "matched_samples": counters["matched_samples"],
         "usable_on_track_samples": counters["usable_on_track_samples"],
@@ -198,5 +203,8 @@ def readable_sqlite_report(result):
             " | braking share " + f'{100*(sector["braking_share"] or 0):.0f}%' +
             " | throttle share " + f'{100*(sector["throttle_share"] or 0):.0f}%'
         )
+    lines.append("")
+    if result.get("phase_evidence"):
+        lines.append(phase_report(result["phase_evidence"]))
     lines.extend(["", "LIMITATIONS:", *["• " + w for w in result["warnings"]]])
     return "\n".join(lines)
