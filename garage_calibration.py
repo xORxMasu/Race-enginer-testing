@@ -159,7 +159,7 @@ def _identity(snapshot):
         raise ValueError("The SDK is not exposing CarSetup.")
     identity = car_id(snapshot.get("car"))
     if not identity:
-        raise ValueError("Unsupported car: expected 2014 Holden VF or Ford FG.")
+        raise ValueError("Unsupported car: expected Toyota GR86, 2014 Holden VF or Ford FG.")
     if not normalize(snapshot.get("track")):
         raise ValueError("Track identity unavailable from iRacing.")
     session = snapshot.get("session_num")
