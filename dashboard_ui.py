@@ -5,6 +5,7 @@ No placeholder numeric values are presented as actual setup telemetry.
 """
 import re
 import tkinter as tk
+from gr86_handling_knowledge import SYMPTOMS
 from units import garage_value
 
 # Modern midnight graphite palette. Purple is reserved for interactive accents.
@@ -142,11 +143,14 @@ class Dashboard:
         self.on_engineering_goal_change = None
         self.on_garage_calibration = None
         self.on_sqlite_import = None
+        self.on_handling_symptom_change = None
+        self.on_team_pace = None
         self.on_admin_scan = None
         self.on_admin_collect_latest = None
         self.on_admin_choose_folder = None
         self.on_admin_export = None
         self.engineering_goal = tk.StringVar(master=root, value="balanced")
+        self.handling_symptom = tk.StringVar(master=root, value=SYMPTOMS["none"])
         self.setup_approach = tk.StringVar(master=root, value="Build Setup")
         self.setup_data = None
         self.side_buttons = {}
@@ -632,6 +636,26 @@ class Dashboard:
             compact=True,
         )
         self.sqlite_import_button.pack(side="right", padx=(9, 4))
+        # One handling description from the DRIVER; unlike the former
+        # calibration wizard, no user needs to teach individual click effects.
+        handling_row = tk.Frame(parent, bg=BG)
+        handling_row.pack(fill="x", padx=24, pady=(0, 7))
+        mklabel(handling_row, "GR86 HANDLING ISSUE", 9, MUTED,
+                bold=True).pack(side="left", padx=(0, 12))
+        self.handling_dropdown = ttk.Combobox(
+            handling_row, textvariable=self.handling_symptom, state="readonly",
+            width=49, values=list(SYMPTOMS.values()),
+            font=(FONT, 10))
+        self.handling_dropdown.pack(side="left", pady=2)
+        self.handling_dropdown.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self.on_handling_symptom_change()
+            if self.on_handling_symptom_change else None)
+        self.team_pace_button = action_button(
+            handling_row, "Team / Pace Targets",
+            command=lambda: self.on_team_pace() if self.on_team_pace else None,
+            compact=True)
+        self.team_pace_button.pack(side="right", padx=(9, 4))
 
         tabs = tk.Frame(parent, bg=BG)
         tabs.pack(fill="x", padx=24, pady=(0, 11))
@@ -765,6 +789,12 @@ class Dashboard:
             "Collect repeatable evidence, then run an A/B test.",
             11, MUTED, bg=SURFACE, justify="left", wraplength=850)
         self.plan_status.pack(fill="x", padx=19, pady=(13, 16))
+        self.pace_value = mklabel(
+            self.plan_status_card,
+            "Pace targets — no matched team / leaderboard benchmarks yet.",
+            10, GREEN, bg=SURFACE, justify="left", anchor="w",
+            wraplength=850)
+        self.pace_value.pack(fill="x", padx=19, pady=(0, 13))
 
         controls = tk.Frame(self.advisor_frame, bg=BG)
         controls.pack(fill="x", padx=5, pady=(5, 3))
