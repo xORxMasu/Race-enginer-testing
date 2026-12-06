@@ -87,6 +87,15 @@ class RealShapeGR86Tests(unittest.TestCase):
         self.assertEqual(tire["LastTempsOMI"], ["116F", "117F", "118F"])
         self.assertEqual(tire["TreadRemaining"], ["100%", "100%", "100%"])
 
+    def test_ordered_tire_readouts_are_in_catalog_not_tunable(self):
+        item = next(
+            x for x in self.catalog["fields"]
+            if x["path"] == ["Tires", "LeftFront", "LastTempsOMI"])
+        self.assertEqual(item["value"], "116F | 117F | 118F")
+        self.assertEqual(item["kind"], "readout")
+        self.assertNotIn(
+            item["path"], [x["path"] for x in draft_legal_profile(self.catalog)["options"]])
+
     def test_fixed_bias_not_in_proposed_options(self):
         path = ("Chassis", "InCarDials", "BrakePressureBias")
         self.assertIsNotNone(fixed_control("toyotagr86", path))
