@@ -41,7 +41,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.10-beta"
+VERSION = "0.9.11-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -1210,7 +1210,9 @@ def refresh_smart_advisor():
             for lap in recorded["recording_full_laps"]
         )
         ui.goal_value.configure(
-            text="REAL RECORDED " + ("GR86" if car_id(recorded["car"]) == "toyota_gr86" else "V8") + " LAPS\n" + times +
+            text=("REAL RECORDED " +
+                  ("GR86" if car_id(recorded["car"]) == "toyota_gr86" else "V8") +
+                  " LAPS\n" + times +)
             "\nThese are recorded timing estimates, not simulated lap times."
         )
         priorities = recorded.get("garage_review", [])
@@ -1759,6 +1761,27 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
                     "The visible Build Setup UI omitted offline physics calculations"
                 )
+                # Exercise new GR86-specific import, fixed brake bias and
+                # a real comparison UI action with synthetic fixture values.
+                gr86 = synthetic.replace("v8supercars holden2014", "toyotagr86")
+                gr86 = gr86.replace("53.9%", "50.0%")
+                testfile.write_text(gr86, encoding="utf-8")
+                nextfile = Path(testdir) / "test-gr86-next.htm"
+                nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in", 1), encoding="utf-8")
+                filedialog.askopenfilename = lambda **_kwargs: str(testfile)
+                try:
+                    ui.import_setup_button.invoke()
+                finally:
+                    filedialog.askopenfilename = choose
+                assert car_id(offline_document["car"]) == "toyota_gr86"
+                assert "GR86" in ui.goal_value.cget("text") or "GR86" in ui.plan_status.cget("text")
+                filedialog.askopenfilename = lambda **_kwargs: str(nextfile)
+                try:
+                    ui.compare_setup_button.invoke()
+                finally:
+                    filedialog.askopenfilename = choose
+                assert "OFFLINE GARAGE COMPARISON" in ui.results_text.get("1.0", "end")
+                assert "GR86 brake bias is fixed at 50%" in ui.results_text.get("1.0", "end")
         finally:
             close()
     app.after(700, _ui_smoke)
