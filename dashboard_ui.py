@@ -5,6 +5,7 @@ No placeholder numeric values are presented as actual setup telemetry.
 """
 import re
 import tkinter as tk
+from tkinter import ttk
 from gr86_handling_knowledge import SYMPTOMS
 from units import garage_value
 
