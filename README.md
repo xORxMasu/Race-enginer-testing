@@ -10,6 +10,10 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.13-beta: real GR86 garage profile improvements
+
+The garage HTML reader now correctly recognizes GR86 **Tire Type**, **In-Car Dials**, and the colonless **Bump Rubber Length** field. The catalog can distinguish front/rear ARB size and setting, damping clicks, ABS/TC dial readouts, springs, perch offsets and tire pressures from measured weights/heights/tire wear. Comparing two exports groups possible control differences separately from dependent readouts and warns that ride-height changes need independent tech verification. No uploaded user's real setup files are committed and no hard limits or legal click sizes are invented.
+
 ## Toyota GR86 Offline Development
 
 - Import a GR86 garage `.htm` via **Setup Engineer → Import .htm Setup** while iRacing is disconnected.
