@@ -901,6 +901,12 @@ def current_calibrated_trial():
     Also validate every old value still matches the current SDK reading. If
     ANY dependency or stale value changes, the test card is withdrawn.
     """
+    # A known failed-tech or fixed-setup session cannot authorize a live
+    # numeric candidate, regardless of any historic calibration profile.
+    if latest.get("fixed_session") or (
+        latest.get("tech", {}).get("status") == "failed"
+    ):
+        return None
     if not isinstance(live_calibrated_trial, dict):
         return None
     live = live_garage_snapshot()
@@ -995,6 +1001,11 @@ def build_live_candidate():
     mode still provides a complete baseline and tells the user what's missing.
     """
     if setup_plan.mode != "Build Setup" or not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    if offline_document is None and (
+        latest.get("fixed_session") or
+        latest.get("tech", {}).get("status") == "failed"
+    ):
         return None
     if offline_document is not None:
         report = build_from_export(
