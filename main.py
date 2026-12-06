@@ -744,6 +744,8 @@ def compare_offline_setup():
     offline_comparison_document = other
     offline_comparison_text = "\n".join(lines)
     ui.render_results(offline_comparison_text)
+    refresh_setup()
+    refresh_smart_advisor()
     ui.show_page("Setup Engineer")
     ui.show_sheet("Results")
     status.configure(text="Offline setup comparison ready", fg="#86efac")
@@ -1393,6 +1395,46 @@ def refresh_smart_advisor():
             )
 
 
+    # Prominent automatic tech evaluation, without inventing the failed
+    # component or a minimum ride-height rule.
+    if latest and ir.is_initialized and ir.is_connected:
+        tech_status = latest.get("tech", {})
+        tech_message = readable_tech(tech_status)
+        if latest.get("fixed_session"):
+            tech_message += (
+                "\nFIXED SETUP SESSION: Race Engineer will not prescribe "
+                "garage adjustments in this session."
+            )
+        ui.plan_status.configure(
+            text=ui.plan_status.cget("text") + "\n\n" + tech_message)
+        if tech_status.get("status") == "failed":
+            ui.changes_value.configure(
+                text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
+                "Inspect real garage before attempting experiments.")
+    elif (offline_document is not None and
+          isinstance(offline_comparison_plan, dict) and
+          offline_comparison_plan.get("trials")):
+        first = offline_comparison_plan["trials"][0]
+        changes = [
+            " / ".join(x["path"]) + " : " + x["current"] + " -> " + x["test"]
+            for x in first["changes"]
+        ]
+        ui.changes_value.configure(
+            text="EXACT OBSERVED REFERENCE TRIAL — LEGALITY UNVERIFIED\n" +
+            "\n".join(changes))
+        ui.expected_value.configure(
+            text=first["hypothesis"] +
+            "\nThese are observed values from " +
+            str(offline_comparison_plan["reference"]) + " and " +
+            str(offline_comparison_plan["current"]) +
+            ", not verified adjacent clicks or setup-linked telemetry. "
+            "Confirm current garage value and tech, then test one group.")
+        ui.plan_status.configure(
+            text="A/B EXPERIMENT PREVIEW — " + str(offline_comparison_plan["trial_count"]) +
+            " isolated trial groups from your GR86 HTML pair. "
+            "The Garage Setup table still shows the FIRST imported .htm; "
+            "the preview's current value is from the compared file.")
+
 def admin_scan():
     """Explicit local-only scan; also works with iRacing disconnected."""
     global admin_inventory
@@ -1662,11 +1704,14 @@ def tick():
                 (visible is None and vals.get("IsOnTrack") is False
                  and vals.get("OnPitRoad") is not True)
             )
+            old_tech = tech_monitor.last_status.get("status")
             latest["tech"] = tech_monitor.observe(
                 driver_info=driver_info, car=setup_car, track=track_path,
                 session=vals.get("SessionNum"), setup=latest["setup"],
                 version=sim_build, ruleset=sim_ruleset,
             )
+            if latest["tech"]["status"] != old_tech:
+                garage_sheet_identity = None
             latest["fixed_session"] = session_fixed
             latest["track_path"] = track_path
             latest["sim_build"] = sim_build
