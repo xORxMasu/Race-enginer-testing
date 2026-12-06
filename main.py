@@ -39,6 +39,11 @@ from garage_reference_store import (
     save_reference_pair, load_reference_pair, observed_live_trials,
 )
 from garage_tech import GarageTechMonitor, readable_tech
+from gr86_handling_knowledge import (
+    SYMPTOMS, recommend_manual_backed, readable_handling_result,
+)
+from pace_benchmarks import PaceBenchmarks, readable_pace
+from team_pace_ui import open_team_pace_dialog
 from gr86_experiment_engine import build_observed_gr86_trials, trial_plan_report
 from experiment_history import (
     create_experiment_tables, LapEvidenceTracker, record_completed_lap,
@@ -54,7 +59,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.16-beta"
+VERSION = "0.9.17-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -143,6 +148,7 @@ corner_analyzer = CornerAnalyzer()
 dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 garage_ai = PassiveGarageIntelligence(ROOT / "garage_observations.json")
+pace_benchmarks = PaceBenchmarks(ROOT / "team_pace_benchmarks.json")
 GR86_REFERENCE_FILE = ROOT / "gr86_observed_reference_pair.json"
 saved_gr86_reference = load_reference_pair(GR86_REFERENCE_FILE)
 tech_monitor = GarageTechMonitor()
@@ -522,12 +528,55 @@ def _live_reference_trials():
     return alternatives
 
 
+def _manual_handling_trial():
+    if not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    text = ui.handling_symptom.get()
+    symptom = next((key for key, label in SYMPTOMS.items() if label == text), "none")
+    if symptom == "none":
+        return None
+    result = recommend_manual_backed(
+        car=latest.get("car_path") or latest.get("car"),
+        setup=latest["setup"], symptom=symptom,
+        fixed_session=latest.get("fixed_session", False),
+        tech_status=latest.get("tech", {}).get("status", "unknown"),
+        session_ruleset=latest.get("sim_ruleset"),
+    )
+    if not result["candidates"]:
+        return None
+    chosen = result["candidates"][0]
+    return {
+        "label": chosen["family"] + " / " + chosen["axle"],
+        "source": "official_gr86_manual_2024_driver_report",
+        "manual_evidence": chosen,
+        "symptom_label": result["symptom_label"],
+        "changes": [{
+            "path": change["path"], "current": change["current"],
+            "alternative": change["expected"],
+            "instruction": {
+                "target": change["expected"],
+                "direction": "UP" if change["action"].startswith("+") else "DOWN",
+                "status": change["status"],
+                "instruction": (
+                    change["action"] + ": " + change["current"] + " → " +
+                    (change["expected"] or "next selectable garage value") +
+                    ". Confirm the actual option in iRacing; tech and click "
+                    "availability are NOT verified."
+                ),
+            },
+        } for change in chosen["changes"]],
+    }
+
+
 def active_gr86_trial():
     """Single source of truth used by Garage Setup + Recommendations.
 
     The old UI took its rows from an 'inspect only' path that ignored
     offline comparison plans and threw them away on live connection.
     """
+    manual = _manual_handling_trial()
+    if manual is not None:
+        return manual
     if offline_document is not None:
         if isinstance(offline_comparison_plan, dict) and offline_comparison_plan.get("trials"):
             item = offline_comparison_plan["trials"][0]
@@ -597,18 +646,34 @@ def show_actionable_trial(trial):
     changes = trial["changes"]
     paths = ["  ›  ".join(x["path"]) for x in changes]
     instructions = [x["instruction"]["instruction"] for x in changes]
+    manual_rule = trial.get("manual_evidence")
     ui.goal_value.configure(
-        text="GR86 SETUP EXPERIMENT — " + trial["label"])
+        text=(("GR86 HANDLING — " + trial["symptom_label"]) if manual_rule
+              else ("GR86 SETUP EXPERIMENT — " + trial["label"])))
     ui.changes_value.configure(
         text="TEST ONE GARAGE CHANGE GROUP\n\n" +
         "\n\n".join(instructions))
-    ui.expected_value.configure(
-        text="Exact controls from " + trial["source"].replace("_", " ") +
-        ". This is a controlled sensitivity test, NOT a confirmed cure for "
-        "understeer/oversteer. Save a copy, use the next real garage option "
-        "in the displayed direction, Apply, verify the actual value and "
-        "tech result, then compare clean laps."
-    )
+    if manual_rule:
+        explanation = (
+            "DOCUMENTED GR86 MANUAL ADJUSTMENT — page " +
+            str(manual_rule["source_manual_page"]) + "\n" +
+            manual_rule["why"] + "\n\n"
+            "WHAT TO TEST: " + manual_rule["test_signal"] +
+            "\nSource: " + manual_rule["source"] +
+            "\n\nDriver-reported handling issue, not a confirmed telemetry diagnosis. "
+            "The manual predates later simulator updates; click availability "
+            "and current technical inspection are not verified. "
+            "Make one small experiment and compare actual car behavior."
+        )
+    else:
+        explanation = (
+            "Exact controls from " + trial["source"].replace("_", " ") +
+            ". This is a controlled sensitivity test, NOT a confirmed cure for "
+            "understeer/oversteer. Save a copy, use the next real garage option "
+            "in the displayed direction, Apply, verify the actual value and "
+            "tech result, then compare clean laps."
+        )
+    ui.expected_value.configure(text=explanation)
     ui.garage_guide_title.configure(
         text="ONE-CLICK TEST — " + trial["label"])
     ui.garage_guide_path.configure(
@@ -1055,6 +1120,16 @@ def refresh_setup_results():
         main_result = readable_sqlite_report(offline_sqlite_report) + "\n\n" + main_result
     if offline_comparison_text is not None and offline_document is not None:
         main_result = offline_comparison_text + "\n\n" + main_result
+    manual = _manual_handling_trial()
+    if manual is not None:
+        knowledge = recommend_manual_backed(
+            car=latest.get("car_path") or latest.get("car"),
+            setup=latest["setup"],
+            symptom=next((key for key,val in SYMPTOMS.items()
+                          if val == ui.handling_symptom.get()), "none"),
+            fixed_session=latest.get("fixed_session", False),
+            tech_status=latest.get("tech", {}).get("status", "unknown"))
+        main_result = readable_handling_result(knowledge) + "\n\n" + main_result
     if latest_linked_comparison is not None and ir.is_initialized and ir.is_connected:
         main_result = linked_results_report(latest_linked_comparison) + "\n\n" + main_result
     ui.render_results(main_result)
@@ -1702,6 +1777,24 @@ def refresh_smart_advisor():
             "observed live garage value is needed for a grounded click test."
         )
 
+    # Pace is a training reference, NOT a handling/suspension diagnosis.
+    if latest and car_id(latest.get("car_path") or latest.get("car")):
+        best = min((x["time"] for x in analyzer.recent
+                    if isinstance(x, dict) and isinstance(x.get("time"), (int,float))),
+                   default=None)
+        context = pace_benchmarks.compare(
+            car_id=car_id(latest.get("car_path") or latest.get("car")),
+            track_id=latest.get("track_path") or latest.get("track") or "",
+            driver_best=best,
+            sim_build=latest.get("sim_build") or "",
+            ruleset=latest.get("sim_ruleset") or "",
+        )
+        ui.pace_value.configure(text=readable_pace(context))
+    else:
+        ui.pace_value.configure(
+            text="PACE TARGETS — Connect iRacing or import a GR86 setup "
+                 "to select a car and exact track layout.")
+
 def admin_scan():
     """Explicit local-only scan; also works with iRacing disconnected."""
     global admin_inventory
@@ -1881,6 +1974,35 @@ ui.set_garage_calibration_callback(open_live_calibration)
 ui.set_engineering_goal_callback(
     lambda _goal: (refresh_setup(), refresh_smart_advisor())
 )
+
+
+def update_handling_symptom():
+    """One handling description, no garage calibration task."""
+    global garage_sheet_identity
+    garage_sheet_identity = None
+    refresh_setup()
+    refresh_smart_advisor()
+    refresh_setup_results()
+
+
+ui.on_handling_symptom_change = update_handling_symptom
+
+
+def open_team_pace():
+    current = car_id(latest.get("car_path") or latest.get("car")) if latest else None
+    exact_track = (latest.get("track_path") or latest.get("track") or "") if latest else ""
+    best = min((x["time"] for x in analyzer.recent
+                if isinstance(x,dict) and isinstance(x.get("time"),(int,float))),
+               default=None)
+    open_team_pace_dialog(
+        app, pace_benchmarks, car_id=current, track_id=exact_track,
+        driver_best=best, ruleset=latest.get("sim_ruleset") or "",
+        sim_build=latest.get("sim_build") or "",
+        on_change=lambda: (refresh_smart_advisor(), refresh_setup_results())
+    )
+
+
+ui.on_team_pace = open_team_pace
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
     refresh_setup(), refresh_smart_advisor(), refresh_driver_analysis(), refresh_track_guide()
@@ -2264,6 +2386,10 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 # a real comparison UI action with synthetic fixture values.
                 gr86 = synthetic.replace("v8supercars holden2014", "toyotagr86")
                 gr86 = gr86.replace("53.9%", "50.0%")
+                gr86 = gr86.replace(
+                    "Spring rate:<u>743 lbs/in</u><br>",
+                    "Spring rate:<u>743 lbs/in</u><br>"
+                    "Bump stiffness:<u>+5 clicks</u><br>")
                 testfile.write_text(gr86, encoding="utf-8")
                 nextfile = Path(testdir) / "test-gr86-next.htm"
                 nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in"), encoding="utf-8")
@@ -2309,6 +2435,27 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert "TEST ONE GARAGE CHANGE GROUP" in ui.changes_value.cget("text"), (
                     "Fine Tuning changed actionable GR86 advice back to inspect-only"
                 )
+                # A driver only reports the handling issue. The program
+                # should select a GR86-specific, manual-backed +1/-1 test,
+                # without the calibration wizard or previous setup diffs.
+                ui.handling_symptom.set(SYMPTOMS["entry_understeer"])
+                update_handling_symptom()
+                assert "GR86 HANDLING" in ui.goal_value.cget("text")
+                assert "+4 clicks" in ui.changes_value.cget("text"), (
+                    "Manual-backed front bump adjustment missing in actual UI"
+                )
+                assert "DOCUMENTED GR86 MANUAL" in ui.expected_value.cget("text")
+                assert "BumpStiffness" in ui.garage_guide_path.cget("text")
+                # Team / Pace Target controls should open a real local
+                # window with no login or external API required.
+                children=set(app.winfo_children())
+                ui.team_pace_button.invoke()
+                popup=[x for x in app.winfo_children()
+                       if x not in children and isinstance(x, tk.Toplevel)]
+                assert popup and "Team & Pace Targets" in popup[0].title()
+                popup[0].destroy()
+                ui.handling_symptom.set(SYMPTOMS["none"])
+                update_handling_symptom()
         finally:
             close()
     app.after(700, _ui_smoke)
