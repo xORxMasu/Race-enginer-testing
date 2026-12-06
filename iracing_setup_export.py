@@ -55,10 +55,10 @@ def parse_export(source):
             phase = "Chassis"
         if heading not in {
             "LEFT FRONT", "RIGHT FRONT", "LEFT REAR", "RIGHT REAR",
-            "FRONT", "REAR",
+            "FRONT", "REAR", "TIRE TYPE", "IN-CAR DIALS",
         }:
             continue
-        section = "".join(part.title() for part in heading.split())
+        section = "General" if heading == "TIRE TYPE" else field_key(heading.lower())
         identity = (phase, section)
         if identity in seen:
             raise ValueError("Duplicate garage section")
@@ -73,7 +73,13 @@ def parse_export(source):
         for chunk in BREAK.split(block):
             readings = [clean(v) for v in UNDERLINED.findall(chunk)]
             label = clean(UNDERLINED.sub("", chunk))
-            if ":" in label:
+            if readings and label.casefold() == "of" and last_key == "ShockDeflection":
+                values["ShockDeflectionLimit"] = readings[0]
+                continue
+            # Real GR86 exports include labels without ':' (e.g.
+            # 'Bump Rubber Length<u>0.984</u>'). That is a NEW field,
+            # not another toe or shock readout.
+            if readings and label and label.casefold() != "of":
                 key = field_key(label.split(":", 1)[0].strip())
                 if not key:
                     continue
@@ -83,9 +89,6 @@ def parse_export(source):
                         readings[0] if len(readings) == 1 else readings
                     )
             elif readings and last_key:
-                if label.lower() == "of" and last_key == "ShockDeflection":
-                    values["ShockDeflectionLimit"] = readings[0]
-                    continue
                 prior = values.get(last_key)
                 if prior is not None:
                     values[last_key] = (

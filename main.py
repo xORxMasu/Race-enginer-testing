@@ -43,7 +43,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.12-beta"
+VERSION = "0.9.13-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -672,16 +672,42 @@ def compare_offline_setup():
         "Compared: " + other["setup_name"],
         "Same track: " + ("Yes" if diff["same_track"] else "NO — driving data are not directly comparable"),
         "Differences: " + str(len(diff["changes"])),
+        "Possible control/dial differences: " + str(diff["potential_control_changes"]),
+        "Readout/dependent differences: " + str(diff["dependent_readout_changes"]),
         "Fixed/non-adjustable fields: " + str(len(fixed)),
         "",
         "No numerical click size or handling improvement is proven by two exports.",
     ]
     if baseline["car_id"] == "toyota_gr86":
         lines.append("GR86 brake bias is fixed at 50%: NOT an adjustment candidate.")
+    for warning in diff.get("warnings", ()):
+        lines.append("WARNING: " + warning)
+    lines.append("")
+    lines.append("POTENTIAL ADJUSTMENTS / DIALS — NOT VERIFIED CLICK SIZES:")
     for item in diff["changes"]:
+        if item["kind"] != "control_candidate":
+            continue
         lines.extend([
-            "", " / ".join(item["path"]) + " [" + item["kind"] + "]",
-            "  Baseline: " + str(item["before"]) + "    Compared: " + str(item["after"]),
+            "  " + " / ".join(item["path"]) + " (" +
+            str(item.get("family") or "unknown") + ")",
+            "    " + str(item["before"]) + "  ->  " + str(item["after"]),
+        ])
+    lines.append("")
+    lines.append("DEPENDENT / POST-RUN READOUT DIFFERENCES:")
+    for item in diff["changes"]:
+        if item["kind"] != "readout":
+            continue
+        lines.extend([
+            "  " + " / ".join(item["path"]),
+            "    " + str(item["before"]) + "  ->  " + str(item["after"]),
+        ])
+    for item in diff["changes"]:
+        if item["kind"] in ("readout", "control_candidate"):
+            continue
+        lines.extend([
+            "  UNVERIFIED / FIXED: " + " / ".join(item["path"]) +
+            " [" + item["kind"] + "]",
+            "    " + str(item["before"]) + "  ->  " + str(item["after"]),
         ])
     if not diff["changes"]:
         lines.append("\nNo field differences found in these exports.")

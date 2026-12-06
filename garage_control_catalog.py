@@ -27,6 +27,7 @@ READOUT_LEAVES = {
     "crossweight", "cornerweight", "cornerweightpercent",
     "cambermeasured", "toemeasured", "temperature", "velocity",
     "suspensiontravel", "shockvelocity", "tireload",
+    "fenderheight", "noseweight", "treadremaining",
 }
 READOUT_PREFIXES = ("last",)
 READOUT_SUFFIXES = ("measured", "actual", "reading", "deflection", "limit", "velocity")
@@ -34,16 +35,21 @@ READOUT_SUFFIXES = ("measured", "actual", "reading", "deflection", "limit", "vel
 # Families are catalogued for reference, NOT universal compatibility evidence.
 # Different cars and specific sessions may have different controls.
 CONTROL_FAMILIES = {
+    "Tire type": ("tiretype",),
     "Tire starting pressure": ("coldpressure", "startingpressure", "coldinflationpressure"),
     "Spring rate": ("springrate", "springstiffness"),
     "Spring perch": ("springperchoffset", "perchoffset"),
     "Damper compression": ("lscompdamping", "hscompdamping", "bumpdamping", "bumpstiffness"),
     "Damper rebound": ("lsrbddamping", "hsrbddamping", "rebounddamping", "reboundstiffness"),
-    "Anti-roll bar": ("arbarmsetting", "arbdiameter", "arbpreload", "arb", "antirollbar"),
+    "Anti-roll bar": ("arbarmsetting", "arbdiameter", "arbpreload", "arb", "antirollbar", "arbsetting", "arbsize"),
+    "Bump rubber length": ("bumprubberlength",),
     "Toe": ("toe", "toein", "toeout"),
     "Camber": ("camber",),
     "Caster": ("caster",),
     "Brake bias": ("brakepressurebias", "brakebias", "brakebalance"),
+    "Brake pads": ("brakepads",),
+    "ABS setting": ("abssetting",),
+    "Traction control setting": ("tcsetting",),
     "Wing": ("wingsetting", "wingangle", "rearwing"),
     "Differential": ("diffpreload", "differentialpreload"),
     "Gear selection": ("dropgear", "gearpair", "dropgeararatio", "dropgearbratio"),
@@ -58,13 +64,17 @@ ALIASES = {alias: name for name, aliases in CONTROL_FAMILIES.items() for alias i
 # inferred from these field names alone.
 REVIEW_HINTS = {
     "Spring rate": ["Review linked perch, ride-height, bump-stop and corner-weight readouts after editing"],
-    "Spring perch": ["Review static ride height and crossweight after editing"],
+    "Spring perch": ["Review static ride height and crossweight after editing; verify that the current setup passes tech"],
+    "Bump rubber length": ["Check bump-stop engagement and ride height; never infer a legal minimum/maximum from one export"],
     "Anti-roll bar": ["Confirm actual bar arm/index mapping before interpreting softer vs stiffer"],
     "Damper compression": ["Verify click direction and whether high/low speed circuits interact"],
     "Damper rebound": ["Verify click direction and whether high/low speed circuits interact"],
     "Brake bias": ["Confirm whether higher number means more front brake bias"],
     "Wing": ["Check aerodynamic balance and any ride-height or drag tradeoffs"],
     "Gear selection": ["Check gear pair and final drive dependencies"],
+    "ABS setting": ["In-car dial, may be ruleset-locked; observed value is not proof of editability"],
+    "Traction control setting": ["In-car dial, may be ruleset-locked; 0 is a displayed setting, not proof of TC behavior"],
+    "Tire type": ["Tire selection can be ruleset-dependent; snapshot is not a full compound list"],
 }
 
 
@@ -183,13 +193,34 @@ def compare_export_catalogs(baseline, other):
                 "before": old["value"] if old else None,
                 "after": new["value"] if new else None,
                 "kind": (new or old)["kind"],
-                "reason": "Observed difference only; may reflect fuel, tires or post-run conditions",
+                "family": (new or old).get("family"),
+                "reason": (
+                    "Dependent or post-run readout, not an independently editable setup adjustment."
+                    if (new or old)["kind"] == "readout" else
+                    "Observed control/dial difference; not proof of a legal click, direction or handling cause."
+                    if (new or old)["kind"] == "control_candidate" else
+                    "Observed fixed-control conflict; verify setup identity."
+                    if (new or old)["kind"] == "fixed_control" else
+                    "Unknown field; editability and legal options unverified."
+                ),
             })
+    change_counts = Counter(item["kind"] for item in differences)
     return {
         "car_id": baseline["car_id"],
         "same_track": _key(baseline.get("track")) == _key(other.get("track")),
         "changes": differences,
+        "change_counts": dict(change_counts),
+        "potential_control_changes": change_counts["control_candidate"],
+        "dependent_readout_changes": change_counts["readout"],
         "legal_increment_inferred": False,
+        "tech_legal_verified": False,
+        "warnings": (
+            ["Ride heights are readouts, not direct editable controls. "
+             "Spring or perch changes can change ride height and tech legality; "
+             "no tech pass or limit follows from these snapshots."]
+            if any(x["path"][-1].lower() == "rideheight" for x in differences)
+            else []
+        ),
         "note": "Two different observed values do NOT establish legal range, step or causality.",
     }
 
