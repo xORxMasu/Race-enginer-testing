@@ -123,7 +123,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
         if len(series) >= 100 and min(series) <= 0.08 and max(series) >= .92)
     sector_summaries = []
     for (track, sector), samples in bins.items():
-        if len(samples) < 12:
+        if len(samples) < 5:
             continue
         def ch(name, absolute=False):
             values = [_number(row.get(name)) for row in samples]
