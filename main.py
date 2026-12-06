@@ -1419,9 +1419,37 @@ def refresh_smart_advisor():
         ui.plan_status.configure(
             text=ui.plan_status.cget("text") + "\n\n" + tech_message)
         if tech_status.get("status") == "failed":
-            ui.changes_value.configure(
-                text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
-                "Inspect real garage before attempting experiments.")
+            rollback = tech_status.get("rollback_group") or []
+            if rollback:
+                restored = [
+                    "  ›  ".join(x["path"]) + "\n" +
+                    "  CURRENT  " + x["current"] +
+                    "  →  RESTORE  " + x["previous_passing"]
+                    for x in rollback
+                ]
+                ui.changes_value.configure(
+                    text="FAILED TECH — TRY EXACT PREVIOUS TECH-PASS VALUE\n\n" +
+                    "\n\n".join(restored))
+                ui.garage_guide_title.configure(text="FAILED TECH — CONTROLLED REVERSION")
+                ui.garage_guide_path.configure(
+                    text="IRACING GARAGE LOCATION\n" +
+                    "\n".join("  ›  ".join(x["path"]) for x in rollback))
+                ui.garage_guide_values.configure(
+                    text="\n".join(x["current"] + " → " +
+                        x["previous_passing"] for x in rollback))
+                ui.garage_guide_steps.configure(
+                    text="These values were seen when the same-session setup "
+                    "previously reported passing tech.\n\n"
+                    "1. Save the failed setup first.\n\n"
+                    "2. Restore the listed value(s) in iRacing and Apply.\n\n"
+                    "3. Confirm that iRacing reports PASSED TECH.\n\n"
+                    "This does not prove which setting caused the failure."
+                )
+            else:
+                ui.changes_value.configure(
+                    text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
+                    "Restore the most recent known passing saved setup and recheck "
+                    "technical inspection before making performance changes.")
     elif (offline_document is not None and
           isinstance(offline_comparison_plan, dict) and
           offline_comparison_plan.get("trials")):
