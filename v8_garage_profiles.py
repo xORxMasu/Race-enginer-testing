@@ -19,7 +19,7 @@ KNOWN_CARS = {
     "toyota_gr86": "Toyota GR86 Cup",
 }
 
-# Historical documentation is evidence of a *system*, never evidence that a
+# Legacy V8 historical documentation is evidence of a *system*, never evidence that a
 # given row is editable in a current iRacing build or session.
 DOCUMENTED = {
     "spring": ("springrate", "springstiffness"),
@@ -86,8 +86,11 @@ def field_evidence(car, path):
         return {"status": "measurement_or_unknown", "family": None, "legal_values": None}
     for family, aliases in DOCUMENTED.items():
         if leaf in aliases:
-            return {"status": "historically_documented_live_unverified",
-                    "family": family, "legal_values": None}
+            return {"status": (
+                        "historically_documented_live_unverified"
+                        if car_id(car) in ("holden_vf_2014", "ford_fg_2014")
+                        else "unverified"
+                    ), "family": family, "legal_values": None}
     for family, aliases in POSSIBLE.items():
         if leaf in aliases:
             return {"status": "unverified", "family": family, "legal_values": None}
