@@ -5,7 +5,7 @@ by iRacing. All numeric changes are blocked until a current-session, car-specifi
 options profile has been independently verified.
 """
 import re
-from v8_garage_profiles import car_id, field_evidence
+from v8_garage_profiles import car_id, field_evidence, fixed_control
 
 TABS = ("TIRES / AERO", "CHASSIS", "DAMPERS", "DRIVETRAIN", "OTHER")
 SKIP_LEAVES = {"SetupName", "Notes", "Comment", "FileName", "UpdateCount", "Version"}
@@ -105,6 +105,8 @@ def _candidate(row, finding):
         x in full for x in ("leftrear", "rightrear", "lr", "rr")
     ):
         return None
+    if row.get("_car") and fixed_control(row["_car"], row["path"]):
+        return None
     evidence = field_evidence(row.get("_car"), row["path"]) if row.get("_car") else None
     if evidence and not evidence["family"]:
         return None
@@ -138,7 +140,7 @@ def suggested_rows(setup, findings, mode="Fine Tuning", car=None):
             for rank in [_candidate(row, finding)]
             if rank is not None
             and (car is None or field_evidence(car, row["path"])["status"]
-                 not in ("unsupported", "measurement_or_unknown"))
+                 not in ("unsupported", "measurement_or_unknown", "fixed_non_adjustable"))
         ]
         if not candidates:
             continue
