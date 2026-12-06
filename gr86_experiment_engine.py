@@ -7,6 +7,7 @@ from collections import defaultdict
 import re
 
 from garage_control_catalog import catalog_setup, compare_export_catalogs
+from garage_click_guidance import click_plan
 from v8_garage_profiles import car_id
 
 TESTABLE = {
@@ -128,9 +129,17 @@ def build_observed_gr86_trials(reference_document, current_document, *, phase_ev
         code, mechanism = TESTABLE[family]
         # Reference -> current comparison: test a one-system *reversion*
         # to independently witnessed reference values.
-        changes = [{"path": row["path"],
-                    "current": row["after"], "test": row["before"]}
-                   for row in rows]
+        changes = [{
+            "path": row["path"], "current": row["after"], "test": row["before"],
+            "one_click": click_plan(
+                car="toyotagr86", path=row["path"],
+                current=row["after"], reference=row["before"], clicks=1,
+            ),
+            "two_click": click_plan(
+                car="toyotagr86", path=row["path"],
+                current=row["after"], reference=row["before"], clicks=2,
+            ),
+        } for row in rows]
         relevant = [p for p in PHASE_REVIEW if p in observed_phases and code in PHASE_REVIEW[p]]
         # A spring/perch/bump/ARB test may change unrelated static metrics;
         # unknown ride-height/tech constraints must remain a blocker to
@@ -202,9 +211,12 @@ def trial_plan_report(plan, *, top=10):
                      " — " + trial["grouping"])
         for change in trial["changes"]:
             lines.append("    " + " / ".join(change["path"]) + ": " +
-                         change["current"] + " -> " + change["test"])
+                         change["current"] + " -> " + change["test"] +
+                         " (witnessed baseline alternative)")
+            lines.append("    NEXT TEST: " + change["one_click"]["instruction"])
         lines.append("    Why test: " + trial["hypothesis"])
-        lines.append("    Status: OBSERVED REFERENCE VALUE. Current legal step and tech UNVERIFIED.")
+        lines.append("    Status: Proposed click is a provisional experiment, "
+                     "not a verified legal option or a handling fix.")
         if trial["phase_evidence"]:
             lines.append("    Same-layout repeated phases: " + ", ".join(trial["phase_evidence"]))
         lines.append("    Check: " + "; ".join(trial["dependencies"][:3]))
