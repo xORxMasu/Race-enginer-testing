@@ -1588,6 +1588,7 @@ refresh_diagnostics()
 def tick():
     global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data, offline_sqlite_report, garage_sheet_identity
     global experiment_before, experiment_after, experiment_changes, live_calibrated_trial
+    global latest_linked_comparison, offline_comparison_text, offline_comparison_plan, offline_comparison_document
     now = time.monotonic()
     try:
         if not ir.is_initialized or not ir.is_connected:
@@ -1599,6 +1600,9 @@ def tick():
             if offline_document is not None:
                 offline_document = None
                 offline_replay_data = None
+                offline_comparison_text = None
+                offline_comparison_plan = None
+                offline_comparison_document = None
                 garage_sheet_identity = None
             if offline_sqlite_report is not None:
                 offline_sqlite_report = None
@@ -1636,10 +1640,19 @@ def tick():
             # The SDK's CarPath is the stable vehicle identifier; the display
             # name can differ from the internal 2014 V8 car name.
             setup_car = driver.get("CarPath") or name
+            # Use iRacing's actual track/layout path for automatic setup
+            # identity. Display name alone may omit the circuit configuration.
+            track_path = weekend_info.get("TrackName") or location
+            sim_build = (weekend_info.get("BuildVersion") or
+                         driver_info.get("DriverCarVersion") or "")
+            sim_ruleset = str(weekend_info.get("DCRuleSet") or "default")
+            fixed_session = weekend_info.get("WeekendOptions") or {}
+            session_fixed = fixed_session.get("IsFixedSetup") in (True, 1)
             identity = (setup_car, location, vals.get("SessionNum"))
             if setup_plan.identity != identity:
                 experiment_before, experiment_after, experiment_changes = [], [], ()
                 live_calibrated_trial = None
+                latest_linked_comparison = None
             setup_plan.reset_identity(identity)
             # Prefer explicit garage visibility; never confuse driving in
             # pit lane with being inside the garage.
@@ -1649,11 +1662,24 @@ def tick():
                 (visible is None and vals.get("IsOnTrack") is False
                  and vals.get("OnPitRoad") is not True)
             )
+            latest["tech"] = tech_monitor.observe(
+                driver_info=driver_info, car=setup_car, track=track_path,
+                session=vals.get("SessionNum"), setup=latest["setup"],
+                version=sim_build, ruleset=sim_ruleset,
+            )
+            latest["fixed_session"] = session_fixed
+            latest["track_path"] = track_path
+            latest["sim_build"] = sim_build
+            latest["sim_ruleset"] = sim_ruleset
+            if latest["tech"]["status"] == "failed":
+                status.configure(
+                    text="FAILED TECH — check iRacing garage before driving",
+                    fg="#fca5a5",
+                )
             try:
                 passive = garage_ai.observe(
-                    car=setup_car, track=location, session=vals.get("SessionNum"),
-                    build=weekend_info.get("BuildVersion"),
-                    ruleset=weekend_info.get("SessionType"),
+                    car=setup_car, track=track_path, session=vals.get("SessionNum"),
+                    build=sim_build, ruleset=sim_ruleset,
                     setup=latest["setup"], in_garage=in_garage,
                 )
                 if passive.get("changes"):
@@ -1709,6 +1735,14 @@ def tick():
             elif in_garage and setup_plan.pinned_findings:
                 # Keep pinned Current -> Suggested rows visible throughout pit work.
                 refresh_garage_sheet()
+            # The applied setup must remain identical from start to finish
+            # of a completed lap before its summary may join an A/B test.
+            lap_evidence.sample(
+                car=setup_car, track=track_path, session=vals.get("SessionNum"),
+                build=sim_build, ruleset=sim_ruleset,
+                setup=latest["setup"], telemetry=vals,
+                tech_status=latest["tech"]["status"],
+            )
             corner_completed = corner_analyzer.sample(name, location, vals)
             if corner_completed and not in_garage and not setup_plan.pending_new_laps:
                 new_findings, _ = corner_analyzer.findings()
@@ -1729,6 +1763,13 @@ def tick():
                 refresh_driver_analysis()
                 refresh_track_guide()
             if completed_lap:
+                evidence = lap_evidence.finalize(completed_lap["lap"])
+                if record_completed_lap(db, evidence=evidence, summary=completed_lap):
+                    latest_linked_comparison = linked_results(
+                        db, car=setup_car, track=track_path,
+                        session=vals.get("SessionNum"), build=sim_build,
+                        ruleset=sim_ruleset,
+                    )
                 if experiment_changes:
                     experiment_after.append(completed_lap)
                 if setup_plan.pending_new_laps:
