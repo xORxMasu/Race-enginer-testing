@@ -13,7 +13,8 @@ from experiment_history import (
     LapEvidenceTracker, create_experiment_tables, record_completed_lap,
     linked_results, linked_results_report,
 )
-from test_gr86_real_shape import RealShapeGR86Tests
+from test_gr86_real_shape import SYNTHETIC_GR86
+from iracing_setup_export import parse_export
 
 
 def setup(rate="300 lbs/in", lf_height="4.5 in"):
@@ -135,8 +136,8 @@ class PhaseEngineeringTests(unittest.TestCase):
 
 class ObservedReferenceExperiments(unittest.TestCase):
     def setUp(self):
-        self.base = deepcopy(RealShapeGR86Tests.baseline)
-        self.modified = deepcopy(RealShapeGR86Tests.baseline)
+        self.base = deepcopy(parse_export(SYNTHETIC_GR86))
+        self.modified = deepcopy(parse_export(SYNTHETIC_GR86))
         self.modified["setup_name"] = "synthetic_modified"
         chassis = self.modified["setup"]["Chassis"]
         chassis["LeftFront"]["SpringRate"] = "250 lbs/in"
