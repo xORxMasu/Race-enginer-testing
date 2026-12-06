@@ -2074,6 +2074,15 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                     filedialog.askopenfilename = choose
                 assert "OFFLINE GARAGE COMPARISON" in ui.results_text.get("1.0", "end")
                 assert "GR86 brake bias is fixed at 50%" in ui.results_text.get("1.0", "end")
+                assert "NEXT TEST" in ui.results_text.get("1.0", "end"), (
+                    "Observed-value click guidance missing in actual Results UI"
+                )
+                assert "TEST 1 CLICK" in ui.changes_value.cget("text"), (
+                    "Concrete one-click GR86 trial missing on Recommendations screen"
+                )
+                assert "ONE-CLICK TEST" in ui.garage_guide_title.cget("text"), (
+                    "Garage location/value guide did not show the click trial"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)
