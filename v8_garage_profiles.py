@@ -33,7 +33,13 @@ DOCUMENTED = {
 # Additional *possible* controls. They remain unverified, even on the
 # intended cars, until explicit legal garage values are captured.
 POSSIBLE = {
-    "anti-roll bar": ("arb", "antirollbar", "arbdiameter", "arbarmsetting", "arbpreload"),
+    "anti-roll bar": ("arb", "antirollbar", "arbdiameter", "arbarmsetting", "arbpreload",
+                      "arbsetting", "arbsize"),
+    "bump rubber length": ("bumprubberlength",),
+    "brake pads": ("brakepads",),
+    "ABS dial": ("abssetting",),
+    "TC dial": ("tcsetting",),
+    "tire type": ("tiretype",),
     "toe": ("toe", "toein", "toeout"),
     "camber": ("camber",),
     "caster": ("caster",),
@@ -48,6 +54,7 @@ OBSERVATIONS = (
     "last", "temp", "wear", "hotpressure", "rideheight", "crossweight",
     "cornerweight", "deflection", "velocity", "load", "travel", "bumprubbergap",
     "rideheight", "bumpstopengagement",
+    "fenderheight", "noseweight", "treadremaining",
 )
 
 def _compact(value):
@@ -116,6 +123,7 @@ def validated_options(car, car_setup, options, *, open_setup=False):
     if not isinstance(options, (tuple, list)):
         return ()
     from garage_sheet import flatten_setup
+    from garage_control_catalog import classify_field
     current = dict(flatten_setup(car_setup))
     result = []
     for entry in options:
@@ -129,6 +137,11 @@ def validated_options(car, car_setup, options, *, open_setup=False):
         if not path or path not in current or len(choices) < 2:
             continue
         if fixed_control(car, path) or field_evidence(car, path)["status"] in ("measurement_or_unknown", "fixed_non_adjustable"):
+            continue
+        # Source snapshots include ride heights, corner/fender weights, tire
+        # wear and other readouts. An untrusted numeric-options profile may
+        # never turn one of those into an editable adjustment.
+        if classify_field(car, path)["kind"] != "control_candidate":
             continue
         if len(set(map(str, choices))) != len(choices):
             continue
