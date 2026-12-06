@@ -10,6 +10,7 @@ from statistics import median
 MIN_COMPLETE_SAMPLES = 120
 MIN_DISTINCT_BINS = 16
 MIN_REPEATED_LAPS = 3
+MIN_PRELIMINARY_LAPS = 2
 MAX_EVENTS = 12
 
 PHASES = ("braking_turn", "coast_turn", "power_turn")
@@ -138,7 +139,7 @@ def analyze_phases(records, *, max_samples=200_000):
             by_phase[(track, session, sector, phase)][lap] = metric
     events = []
     for (track, session, sector, phase), lap_data in by_phase.items():
-        if len(lap_data) < MIN_REPEATED_LAPS:
+        if len(lap_data) < MIN_PRELIMINARY_LAPS:
             continue
         points = list(lap_data.values())
         steerdemand = _med(points, "steering_demand")
@@ -166,8 +167,12 @@ def analyze_phases(records, *, max_samples=200_000):
             "steering_demand_rad_per_ms2": round(steerdemand, 5),
             "relative_lap_variation": round(variation, 3),
             "shock_abs_mps_medians": shock,
-            "quality": "repeatable_phase_observation" if variation <= .55
-                       else "variable_input_or_conditions",
+            "quality": (
+                "preliminary_two_clean_laps"
+                if len(lap_data) < MIN_REPEATED_LAPS else
+                "repeatable_phase_observation" if variation <= .55
+                else "variable_input_or_conditions"
+            ),
             "handling_fault_proven": False,
         })
     # Sort by repeatability then measured lateral load, NOT claimed lap benefit.
@@ -175,6 +180,7 @@ def analyze_phases(records, *, max_samples=200_000):
                                -x["repeated_clean_laps"],
                                -x["lateral_abs_ms2"], x["range_pct"][0]))
     eligible = [x for x in events if x["quality"] == "repeatable_phase_observation"]
+    preliminary = [x for x in events if x["quality"] == "preliminary_two_clean_laps"]
     return {
         "qualified_clean_laps": len(complete),
         "per_track_session_qualified_laps": {
@@ -185,6 +191,7 @@ def analyze_phases(records, *, max_samples=200_000):
         "phase_events": events[:MAX_EVENTS],
         "phase_event_total": len(events),
         "quality_gated_phase_events": len(eligible),
+        "preliminary_phase_events": len(preliminary),
         "phase_distribution": {
             phase: sum(1 for x in eligible if x["phase"]==phase)
             for phase in PHASES
@@ -204,9 +211,11 @@ def phase_report(report):
     lines = [
         "GR86 PHASE-AWARE HANDLING EVIDENCE",
         "Qualified clean lap groups: " + str(report["qualified_clean_laps"]),
-        "Repeated phase/position groups: " + str(report["phase_event_total"]) +
+        "Observed phase/position groups: " + str(report["phase_event_total"]) +
         " (" + str(report["quality_gated_phase_events"]) +
-        " with stable steering-demand proxy)",
+        " qualifying 3+-lap groups, " +
+        str(report.get("preliminary_phase_events", 0)) +
+        " preliminary 2-lap groups)",
     ]
     for event in report["phase_events"][:10]:
         lines.append(
@@ -217,5 +226,9 @@ def phase_report(report):
             f'{event["lateral_abs_ms2"]:.1f}' + " m/s² | steering " +
             f'{event["steering_abs_rad"]:.2f}' + " rad | " +
             event["quality"])
+    if report.get("preliminary_phase_events") and not report["quality_gated_phase_events"]:
+        lines.append(
+            "PRELIMINARY ONLY: two clean full laps do not establish a "
+            "repeatable handling fault. No numeric tuning action is authorized.")
     lines.extend(["", report["interpretation"]])
     return "\n".join(lines)
