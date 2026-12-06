@@ -10,6 +10,47 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.17-beta: manual-backed GR86 handling guidance + team/pace targets
+
+**One handling description; no per-setting calibration.** On **Setup Engineer**,
+choose a real driving symptom such as "Understeer while braking / turning in"
+or "Oversteer while accelerating". Race Engineer uses a source-linked
+**official Toyota GR86 manual** knowledge pack (2024 manual, pp. 11–15) to
+select a **specific control and direction** from the actual imported or live
+CarSetup. For native damper click counters it shows **+1/−1 click and the
+provisional expected counter**. For ARB indexes it shows the manual's
+documented next selection, never claiming the current build makes it legal.
+The recommendation appears in **Recommendations**, **Garage Setup** and
+**Results**, alongside its page, reason and driving behavior to evaluate.
+
+No driver feedback means **no invented understeer/oversteer detection**: the
+system keeps observed baseline experiments and phase telemetry separately.
+The handling selector is *driver-reported*, not proof that the measured car
+response has one particular cause. No fixed GR86 brake-bias recommendations,
+fixed-setup changes or performance tuning while **Failed Tech** is reported.
+iRacing's 2024 manual predates later physics changes; verify current garage
+choices and test a single change group before treating its direction as proven.
+
+**Team / Pace Targets** opens a local, opt-in practice benchmark collection.
+Drivers can save a team name, enter clean teammate laps or explicitly labeled
+leaderboard references, and import/export a small CSV. Race Engineer shows
+the driver's recorded best lap versus a **median of each teammate's best** for
+the exact same car and track-layout identifier (filtering differing known
+simulator builds/rulesets). A world-record time is a separately labeled,
+**user-supplied, unauthenticated reference**, not a realistic training target
+or proof the setup is wrong. Weather, fuel, tire state, draft and race-vs-
+qualifying context are flagged; unmatched cars or layouts produce no gap.
+
+**No shared online team/cloud service or automatic world-record fetching is
+claimed in this version.** iRacing's `/data/stats/world_records` endpoint
+requires separate authorized Data API access from the live telemetry SDK;
+iRacing indicated new OAuth client IDs were paused in 2026. A future
+authorized connector can feed this exact benchmark engine with official
+provenance, while team data stays local until the user explicitly exports it.
+
+Source: [iRacing Toyota GR86 Manual V2](https://s100.iracing.com/wp-content/uploads/2024/09/Toyota_GR86_Manual_V2.pdf),
+[iRacing OAuth guidance](https://support.iracing.com/support/solutions/articles/31000177790-oauth-client-credentials).
+
 ## v0.9.16-beta: fix "Inspect only" appearing instead of actual GR86 setup tests
 
 Fixed the root cause of live GR86 recommendations staying on generic inspection
