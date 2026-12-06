@@ -155,6 +155,7 @@ class SQLiteTelemetryTests(unittest.TestCase):
         self.assertIn("not linked to a particular .sto", readable_sqlite_report(report))
 
     def test_missing_schema_rejected(self):
+        self.db.execute("DROP TABLE laps")
         self.db.commit()
         self.db.close()
         with self.assertRaisesRegex(ValueError, "missing samples/laps"):
