@@ -50,6 +50,7 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
     if not expected:
         raise ValueError("Unsupported requested vehicle.")
     uri = path.resolve().as_uri() + "?mode=ro"
+    connection = None
     try:
         connection = sqlite3.connect(uri, uri=True, timeout=2)
         connection.execute("PRAGMA query_only=ON")
@@ -113,9 +114,11 @@ def analyze_local_sqlite(filename, *, required_car="toyota_gr86"):
                         })
                 except (json.JSONDecodeError, ValueError, TypeError):
                     continue
-        connection.close()
     except sqlite3.DatabaseError as error:
         raise ValueError("Cannot safely read the SQLite telemetry: " + str(error)) from error
+    finally:
+        if connection is not None:
+            connection.close()
     if not counters["matched_samples"] and not lap_summaries:
         raise ValueError("This database contains no supported GR86 telemetry.")
     full_lap_groups = sum(
