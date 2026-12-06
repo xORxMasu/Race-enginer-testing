@@ -10,6 +10,16 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.15-beta: one-click GR86 tests and exact failed-tech recovery
+
+After **Import .htm Setup** followed by **Compare .htm Setups**, the GR86 **Recommendations** screen now shows an actionable **one-click test direction** rather than generic "inspect a setting." For damper settings that the garage explicitly labels in "clicks" (e.g. +7 clicks), the app displays a provisional expected counter (e.g. `+1 click: +7 → expected +8 clicks`) and checks it against the recorded reference direction. This is a **test hypothesis**, not a certified selectable value, hard end stop, or guaranteed fix.
+
+For spring rates in lbs/in, pressure, toe, camber, ARB and other controls **without an inherent one-click step**, the app instructs the driver to test one garage selection toward a witnessed reference value, and **never fabricates the numerical value of that next click**. Exact one-/two-click numbers require a trustworthy ordered current-session garage option list. No calibration wizard is exposed to normal drivers.
+
+If iRacing reports **FAILED TECH**, the software shows an exact **restore previous reported tech-pass value** suggestion only where a single control or a symmetric pair changed since an observed tech-pass setup. Multi-control changes remain confounded; no failing component or legal ride-height threshold is fabricated. Driver must Apply and reconfirm tech.
+
+The app does not click controls, alter .sto files, or claim a particular observed-value experiment solves understeer/oversteer. It continues to link clean lap tests with setup revisions and reports real measured results.
+
 ## v0.9.14-beta: GR86 phase diagnostics, official tech signal and linked A/B tests
 
 **Analyze SQLite** now separates actual GR86 turning samples into on-brake, coast and on-throttle phases, filters implausible telemetry spikes and incident laps, and labels two-lap observations **preliminary** rather than pretending they prove handling faults. Three or more matching clean laps can promote repeated phase evidence. Historical SQLite recordings do **not** prove which setup was loaded.
