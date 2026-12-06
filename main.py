@@ -2386,6 +2386,10 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 # a real comparison UI action with synthetic fixture values.
                 gr86 = synthetic.replace("v8supercars holden2014", "toyotagr86")
                 gr86 = gr86.replace("53.9%", "50.0%")
+                gr86 = gr86.replace(
+                    "Spring rate:<u>743 lbs/in</u><br>",
+                    "Spring rate:<u>743 lbs/in</u><br>"
+                    "Bump stiffness:<u>+5 clicks</u><br>")
                 testfile.write_text(gr86, encoding="utf-8")
                 nextfile = Path(testdir) / "test-gr86-next.htm"
                 nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in"), encoding="utf-8")
@@ -2431,6 +2435,27 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert "TEST ONE GARAGE CHANGE GROUP" in ui.changes_value.cget("text"), (
                     "Fine Tuning changed actionable GR86 advice back to inspect-only"
                 )
+                # A driver only reports the handling issue. The program
+                # should select a GR86-specific, manual-backed +1/-1 test,
+                # without the calibration wizard or previous setup diffs.
+                ui.handling_symptom.set(SYMPTOMS["entry_understeer"])
+                update_handling_symptom()
+                assert "GR86 HANDLING" in ui.goal_value.cget("text")
+                assert "+4 clicks" in ui.changes_value.cget("text"), (
+                    "Manual-backed front bump adjustment missing in actual UI"
+                )
+                assert "DOCUMENTED GR86 MANUAL" in ui.expected_value.cget("text")
+                assert "BumpStiffness" in ui.garage_guide_path.cget("text")
+                # Team / Pace Target controls should open a real local
+                # window with no login or external API required.
+                children=set(app.winfo_children())
+                ui.team_pace_button.invoke()
+                popup=[x for x in app.winfo_children()
+                       if x not in children and isinstance(x, tk.Toplevel)]
+                assert popup and "Team & Pace Targets" in popup[0].title()
+                popup[0].destroy()
+                ui.handling_symptom.set(SYMPTOMS["none"])
+                update_handling_symptom()
         finally:
             close()
     app.after(700, _ui_smoke)
