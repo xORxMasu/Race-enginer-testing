@@ -1777,6 +1777,24 @@ def refresh_smart_advisor():
             "observed live garage value is needed for a grounded click test."
         )
 
+    # Pace is a training reference, NOT a handling/suspension diagnosis.
+    if latest and car_id(latest.get("car_path") or latest.get("car")):
+        best = min((x["time"] for x in analyzer.recent
+                    if isinstance(x, dict) and isinstance(x.get("time"), (int,float))),
+                   default=None)
+        context = pace_benchmarks.compare(
+            car_id=car_id(latest.get("car_path") or latest.get("car")),
+            track_id=latest.get("track_path") or latest.get("track") or "",
+            driver_best=best,
+            sim_build=latest.get("sim_build") or "",
+            ruleset=latest.get("sim_ruleset") or "",
+        )
+        ui.pace_value.configure(text=readable_pace(context))
+    else:
+        ui.pace_value.configure(
+            text="PACE TARGETS — Connect iRacing or import a GR86 setup "
+                 "to select a car and exact track layout.")
+
 def admin_scan():
     """Explicit local-only scan; also works with iRacing disconnected."""
     global admin_inventory
@@ -1956,6 +1974,35 @@ ui.set_garage_calibration_callback(open_live_calibration)
 ui.set_engineering_goal_callback(
     lambda _goal: (refresh_setup(), refresh_smart_advisor())
 )
+
+
+def update_handling_symptom():
+    """One handling description, no garage calibration task."""
+    global garage_sheet_identity
+    garage_sheet_identity = None
+    refresh_setup()
+    refresh_smart_advisor()
+    refresh_setup_results()
+
+
+ui.on_handling_symptom_change = update_handling_symptom
+
+
+def open_team_pace():
+    current = car_id(latest.get("car_path") or latest.get("car")) if latest else None
+    exact_track = (latest.get("track_path") or latest.get("track") or "") if latest else ""
+    best = min((x["time"] for x in analyzer.recent
+                if isinstance(x,dict) and isinstance(x.get("time"),(int,float))),
+               default=None)
+    open_team_pace_dialog(
+        app, pace_benchmarks, car_id=current, track_id=exact_track,
+        driver_best=best, ruleset=latest.get("sim_ruleset") or "",
+        sim_build=latest.get("sim_build") or "",
+        on_change=lambda: (refresh_smart_advisor(), refresh_setup_results())
+    )
+
+
+ui.on_team_pace = open_team_pace
 
 ttk.Button(bar, text="Refresh Analysis", command=lambda: (
     refresh_setup(), refresh_smart_advisor(), refresh_driver_analysis(), refresh_track_guide()
