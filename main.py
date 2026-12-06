@@ -33,6 +33,11 @@ from setup_engineering import what_if_trials, readable_engineering_report
 from garage_calibration import load_runtime_profile, normalize as calibration_norm
 from garage_calibration_ui import CalibrationWizard
 from garage_autolearn import PassiveGarageIntelligence
+from garage_click_guidance import click_plan
+from garage_control_catalog import classify_field
+from garage_reference_store import (
+    save_reference_pair, load_reference_pair, observed_live_trials,
+)
 from garage_tech import GarageTechMonitor, readable_tech
 from gr86_experiment_engine import build_observed_gr86_trials, trial_plan_report
 from experiment_history import (
@@ -49,7 +54,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.15-beta"
+VERSION = "0.9.16-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -138,6 +143,8 @@ corner_analyzer = CornerAnalyzer()
 dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 garage_ai = PassiveGarageIntelligence(ROOT / "garage_observations.json")
+GR86_REFERENCE_FILE = ROOT / "gr86_observed_reference_pair.json"
+saved_gr86_reference = load_reference_pair(GR86_REFERENCE_FILE)
 tech_monitor = GarageTechMonitor()
 lap_evidence = LapEvidenceTracker()
 setup_plan = SetupPlan()
@@ -465,6 +472,155 @@ def offline_replay_rows(groups):
     return groups
 
 
+def _live_reference_trials():
+    """Produce real observed alternatives on the LIVE SDK garage, not
+    offline-only comparison metadata. No inferred legal click or handling fix.
+    """
+    if (offline_document is not None or
+            not (ir.is_initialized and ir.is_connected) or
+            car_id(latest.get("car_path") or latest.get("car")) != "toyota_gr86" or
+            not isinstance(latest.get("setup"), dict) or
+            latest.get("fixed_session") or
+            latest.get("tech", {}).get("status") == "failed"):
+        return []
+    carname = latest.get("car_path") or latest.get("car")
+    trials = observed_live_trials(
+        saved_gr86_reference, car=carname, current_setup=latest["setup"],
+        track=latest.get("track_path") or latest.get("track"),
+        tech_status=latest.get("tech", {}).get("status", "unknown"),
+        fixed_session=latest.get("fixed_session", False),
+    )
+    if trials:
+        return trials
+    # Also learn prior actual garage values passively, with no wizard.
+    alternatives = []
+    for path, current in flatten_setup(latest["setup"]):
+        if classify_field(carname, path)["kind"] != "control_candidate":
+            continue
+        previous = garage_ai.previous_observed_value(carname, path, current)
+        if not previous:
+            continue
+        click = click_plan(
+            car=carname, path=path, current=current,
+            reference=previous, clicks=1,
+            tech_status=latest.get("tech", {}).get("status", "unknown"),
+        )
+        if click["status"] not in (
+                "predicted_native_click_counter_unverified",
+                "one_selection_unknown_value"):
+            continue
+        alternatives.append({
+            "path": list(path), "current": str(current),
+            "alternative": previous, "instruction": click,
+            "source": "previous_applied_live_value",
+            "origin_name": "prior live garage observation",
+            "family": classify_field(carname, path)["family"],
+            "paired_path": None,
+        })
+    alternatives.sort(key=lambda x: (
+        x["instruction"]["target"] is None, x["family"], x["path"]))
+    return alternatives
+
+
+def active_gr86_trial():
+    """Single source of truth used by Garage Setup + Recommendations.
+
+    The old UI took its rows from an 'inspect only' path that ignored
+    offline comparison plans and threw them away on live connection.
+    """
+    if offline_document is not None:
+        if isinstance(offline_comparison_plan, dict) and offline_comparison_plan.get("trials"):
+            item = offline_comparison_plan["trials"][0]
+            return {
+                "label": item["system"] + " / " + item["axle"],
+                "source": "offline_saved_setup_comparison",
+                "changes": [
+                    {"path": change["path"], "current": change["current"],
+                     "alternative": change["test"],
+                     "instruction": change["one_click"]}
+                    for change in item["changes"]
+                ],
+            }
+        return None
+    trials = _live_reference_trials()
+    if not trials:
+        return None
+    first = trials[0]
+    changes = [first]
+    if first.get("paired_path"):
+        mate = next((x for x in trials
+                     if x["path"] == first["paired_path"]), None)
+        if mate:
+            changes.append(mate)
+    return {
+        "label": first["family"],
+        "source": first["source"],
+        "changes": changes,
+        "origin_name": first.get("origin_name", "previous observed setup"),
+    }
+
+
+def annotate_actionable_rows(groups, trial):
+    """Highlight real changes in the Garage Setup table, not inspect-only."""
+    if not trial:
+        return groups
+    lookup = {tuple(c["path"]): c for c in trial["changes"]}
+    for rows in groups.values():
+        for row in rows:
+            action = lookup.get(tuple(row["path"]))
+            if not action:
+                continue
+            if str(row["current"]) != str(action["current"]):
+                # Do not display an instruction from a stale/mismatched setup.
+                continue
+            click = action["instruction"]
+            row["suggested"] = (click["target"] or
+                                ("ONE " + str(click.get("direction") or "?") +
+                                 " garage selection"))
+            row["reason"] = (
+                "ACTUAL GR86 TEST: " + click["instruction"] +
+                " Saved reference values do not prove the fix or legal step."
+            )
+            row["provisional"] = True
+    return groups
+
+
+def show_actionable_trial(trial):
+    if not trial or not trial.get("changes"):
+        return False
+    changes = trial["changes"]
+    paths = ["  ›  ".join(x["path"]) for x in changes]
+    instructions = [x["instruction"]["instruction"] for x in changes]
+    ui.goal_value.configure(
+        text="GR86 SETUP EXPERIMENT — " + trial["label"])
+    ui.changes_value.configure(
+        text="TEST ONE GARAGE CHANGE GROUP\n\n" +
+        "\n\n".join(instructions))
+    ui.expected_value.configure(
+        text="Exact controls from " + trial["source"].replace("_", " ") +
+        ". This is a controlled sensitivity test, NOT a confirmed cure for "
+        "understeer/oversteer. Save a copy, use the next real garage option "
+        "in the displayed direction, Apply, verify the actual value and "
+        "tech result, then compare clean laps."
+    )
+    ui.garage_guide_title.configure(
+        text="ONE-CLICK TEST — " + trial["label"])
+    ui.garage_guide_path.configure(
+        text="IRACING GARAGE LOCATION\n" + "\n".join(paths))
+    ui.garage_guide_values.configure(
+        text="\n".join(x["current"] + " → " +
+            (x["instruction"]["target"] or "one garage selection") +
+            " (" + str(x["instruction"]["direction"]) + ")"
+            for x in changes))
+    ui.garage_guide_steps.configure(
+        text="1. Save the current setup.\n\n"
+        "2. Make the listed one-click test in iRacing.\n\n"
+        "3. Apply and confirm the actual selectable value and tech status.\n\n"
+        "4. Compare clean laps and car behavior; keep or revert."
+    )
+    return True
+
+
 def refresh_garage_sheet(force=False):
     """Present actual iRacing CarSetup values beside cautious proposals."""
     global garage_sheet_identity
@@ -474,7 +630,8 @@ def refresh_garage_sheet(force=False):
     try:
         digest = json.dumps(
             [setup, findings, setup_plan.mode, setup_plan.garage_active,
-             setup_plan.pending_new_laps, setup_plan.note],
+             setup_plan.pending_new_laps, setup_plan.note,
+             saved_gr86_reference, offline_comparison_plan],
             sort_keys=True, default=str, ensure_ascii=False
         )
     except (TypeError, ValueError):
@@ -509,6 +666,7 @@ def refresh_garage_sheet(force=False):
                             "handling improvement. " + trial["why"]
                         )
                         row["provisional"] = True
+    groups = annotate_actionable_rows(groups, active_gr86_trial())
     ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
     if total:
@@ -1066,6 +1224,7 @@ def refresh_setup(*_args):
                             trial["why"] + " Cause unproven; no automatic application."
                         )
                         row["provisional"] = True
+    groups = annotate_actionable_rows(groups, active_gr86_trial())
     ui.update_recommendation(findings, name, current_track, groups)
     if trial:
         paths = [" › ".join(x["path"]) for x in trial["garage_changes"]]
@@ -1112,6 +1271,10 @@ def refresh_setup(*_args):
                 candidate["experimental_direction"] + ".\n\n" +
                 "NOT YET A VERIFIED HANDLING CAUSE OR LEGAL NUMERIC SETTING."
             )
+    if active_gr86_trial() and not (
+            latest.get("tech", {}).get("status") == "failed" or
+            latest.get("fixed_session")):
+        show_actionable_trial(active_gr86_trial())
     ui.plan_status.configure(text=setup_plan.note)
     ui.next_setup_button.configure(
         state="normal" if (
