@@ -10,6 +10,38 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.16-beta: fix "Inspect only" appearing instead of actual GR86 setup tests
+
+Fixed the root cause of live GR86 recommendations staying on generic inspection
+text: previous builds generated click instructions **only inside offline .htm
+comparisons**, discarded those comparisons when iRacing connected, and
+rendered the normal live Garage Setup rows from the old inspect-only path.
+
+When you **Import .htm Setup** (baseline) then **Compare .htm Setups**
+(modified), Race Engineer now stores a small control-value reference locally
+in `%LOCALAPPDATA%\\RaceEngineer\\gr86_observed_reference_pair.json`. Only
+candidate garage setting names/values are retained: no private full HTML,
+notes, raw telemetry or .sto files. The reference survives app restarts and
+iRacing reconnection. The Garage Setup table now displays the compared
+file's actual current values rather than the first imported baseline.
+
+The same concrete **one-click test** now appears in Recommendations and as
+a highlighted row in Garage Setup for both offline comparison and a matching
+live GR86 setup; previous applied live values can provide a fallback.
+Conflicting generic inspect-only highlights are suppressed when an
+actionable observed-value experiment exists. A reported Failed Tech or fixed
+setup still blocks performance edits and prioritizes recovery.
+
+**For installations upgrading from v0.9.15 or earlier:** Import and compare
+your GR86 .htm pair **one more time** to save the reference for future sessions.
+Earlier versions did not store it; there is nothing that can be automatically
+restored from an earlier in-memory comparison.
+
+**Still not claimed:** The exact next spring rate, absolute min/max,
+guaranteed legal increment, best tuning direction, or a proven fix for
+understeer/oversteer. All tests are provisional until iRacing shows the
+applied value and technical inspection result. Driver applies clicks manually.
+
 ## v0.9.15-beta: one-click GR86 tests and exact failed-tech recovery
 
 After **Import .htm Setup** followed by **Compare .htm Setups**, the GR86 **Recommendations** screen now shows an actionable **one-click test direction** rather than generic "inspect a setting." For damper settings that the garage explicitly labels in "clicks" (e.g. +7 clicks), the app displays a provisional expected counter (e.g. `+1 click: +7 → expected +8 clicks`) and checks it against the recorded reference direction. This is a **test hypothesis**, not a certified selectable value, hard end stop, or guaranteed fix.
