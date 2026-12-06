@@ -816,6 +816,7 @@ ui.set_ibt_replay_callback(import_recorded_ibt)
 def compare_offline_setup():
     """Read-only .htm comparison and exact observed-option experiment preview."""
     global offline_comparison_document, offline_comparison_text, offline_comparison_plan
+    global saved_gr86_reference, garage_sheet_identity
     if offline_document is None:
         messagebox.showinfo(
             "Compare garage setups",
@@ -899,6 +900,19 @@ def compare_offline_setup():
             offline_comparison_plan = None
         if offline_comparison_plan is not None:
             lines.extend(["", "", trial_plan_report(offline_comparison_plan)])
+            try:
+                saved_gr86_reference = save_reference_pair(
+                    GR86_REFERENCE_FILE, offline_document, other)
+                lines.extend(["", "GR86 reference values saved locally. "
+                              "They will be available automatically in later live iRacing sessions."])
+            except OSError as exc:
+                lines.append("Could not save offline reference for live use: " + str(exc))
+            # The compared file is the current setup for the preview. Old
+            # code kept displaying baseline values in the Garage Setup table
+            # despite describing the compared file as 'current'.
+            latest["setup"] = other["setup"]
+            latest["track"] = other["track"]
+            garage_sheet_identity = None
     offline_comparison_document = other
     offline_comparison_text = "\n".join(lines)
     ui.render_results(offline_comparison_text)
@@ -1653,10 +1667,32 @@ def refresh_smart_advisor():
             "4. Drive clean comparison laps or revert if behavior worsens."
         )
         ui.plan_status.configure(
-            text="A/B EXPERIMENT PREVIEW — " + str(offline_comparison_plan["trial_count"]) +
-            " isolated GR86 trial groups. "
-            "The Garage Setup table still shows the FIRST imported .htm; "
-            "the preview's current value is from the compared file.")
+            text="GR86 A/B EXPERIMENT — " + str(offline_comparison_plan["trial_count"]) +
+            " observed trial groups. The Garage Setup table now shows "
+            "the COMPARED .htm values (the current experiment baseline).")
+
+    # Always run the same final rendering path in offline and live sessions.
+    # Previously the live branch showed inspect-only guidance, and the
+    # offline comparison branch never ran while iRacing was connected.
+    active = active_gr86_trial()
+    if active and not latest.get("fixed_session") and (
+            latest.get("tech", {}).get("status") != "failed"):
+        show_actionable_trial(active)
+    elif (offline_document is None and ir.is_initialized and ir.is_connected
+          and car_id(latest.get("car_path") or latest.get("car")) == "toyota_gr86"
+          and not latest.get("fixed_session")
+          and latest.get("tech", {}).get("status") != "failed"):
+        # Don't advertise 'inspect spring perch' as if it were a complete
+        # recommendation when there is no observed alternative at all.
+        ui.changes_value.configure(
+            text="NO SAVED NUMERIC REFERENCE YET — "
+            "Import and compare two GR86 .htm exports once while offline. "
+            "Race Engineer will keep those observed options for live sessions.")
+        ui.expected_value.configure(
+            text="The simulator supplies current garage values, but not "
+            "a universal option list. A saved GR86 comparison or a previously "
+            "observed live garage value is needed for a grounded click test."
+        )
 
 def admin_scan():
     """Explicit local-only scan; also works with iRacing disconnected."""
