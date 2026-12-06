@@ -2276,11 +2276,30 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 assert "NEXT TEST" in ui.results_text.get("1.0", "end"), (
                     "Observed-value click guidance missing in actual Results UI"
                 )
-                assert "TEST 1 CLICK" in ui.changes_value.cget("text"), (
-                    "Concrete one-click GR86 trial missing on Recommendations screen"
+                assert "TEST ONE GARAGE CHANGE GROUP" in ui.changes_value.cget("text"), (
+                    "Concrete GR86 one-click trial missing on Recommendations screen"
                 )
                 assert "ONE-CLICK TEST" in ui.garage_guide_title.cget("text"), (
                     "Garage location/value guide did not show the click trial"
+                )
+                assert latest["setup"]["Chassis"]["LeftFront"]["SpringRate"] == "790 lbs/in", (
+                    "Garage Setup was left on the reference file instead of current compared setup"
+                )
+                assert GR86_REFERENCE_FILE.is_file() and saved_gr86_reference, (
+                    "Compared GR86 values were not saved for live sessions"
+                )
+                assert observed_live_trials(
+                    load_reference_pair(GR86_REFERENCE_FILE),
+                    car="toyotagr86", current_setup=latest["setup"],
+                    tech_status="unknown",
+                ), "Saved GR86 reference did not produce live alternatives"
+                # Switching UI modes should not revert actionable guidance
+                # to generic 'inspect only'. The engine remains one source.
+                ui.setup_approach.set("Fine Tuning")
+                ui._setup_mode_changed()
+                refresh_smart_advisor()
+                assert "TEST ONE GARAGE CHANGE GROUP" in ui.changes_value.cget("text"), (
+                    "Fine Tuning changed actionable GR86 advice back to inspect-only"
                 )
         finally:
             close()
