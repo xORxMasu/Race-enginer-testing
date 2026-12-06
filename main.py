@@ -569,6 +569,12 @@ def annotate_actionable_rows(groups, trial):
         for row in rows:
             action = lookup.get(tuple(row["path"]))
             if not action:
+                # The old sheet highlighted several 'Inspect only' rows
+                # even when a concrete one-change experiment was ready.
+                # Keep exactly one experiment group visually prominent.
+                if str(row.get("suggested", "")).startswith("Inspect only"):
+                    row["suggested"] = row["current"]
+                    row["reason"] = ""
                 continue
             if str(row["current"]) != str(action["current"]):
                 # Do not display an instruction from a stale/mismatched setup.
@@ -631,7 +637,9 @@ def refresh_garage_sheet(force=False):
         digest = json.dumps(
             [setup, findings, setup_plan.mode, setup_plan.garage_active,
              setup_plan.pending_new_laps, setup_plan.note,
-             saved_gr86_reference, offline_comparison_plan],
+             saved_gr86_reference, offline_comparison_plan,
+             latest.get("tech", {}).get("status"),
+             latest.get("fixed_session")],
             sort_keys=True, default=str, ensure_ascii=False
         )
     except (TypeError, ValueError):
