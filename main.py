@@ -33,6 +33,12 @@ from setup_engineering import what_if_trials, readable_engineering_report
 from garage_calibration import load_runtime_profile, normalize as calibration_norm
 from garage_calibration_ui import CalibrationWizard
 from garage_autolearn import PassiveGarageIntelligence
+from garage_tech import GarageTechMonitor, readable_tech
+from gr86_experiment_engine import build_observed_gr86_trials, trial_plan_report
+from experiment_history import (
+    create_experiment_tables, LapEvidenceTracker, record_completed_lap,
+    linked_results, linked_results_report,
+)
 from sqlite_telemetry_analysis import analyze_local_sqlite, readable_sqlite_report
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
@@ -43,7 +49,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.13-beta"
+VERSION = "0.9.14-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -58,6 +64,7 @@ db.execute(
     "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
 )
 create_archive_table(db)
+create_experiment_tables(db)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -114,6 +121,10 @@ latest = {}
 offline_document = None
 offline_replay_data = None
 offline_sqlite_report = None
+offline_comparison_document = None
+offline_comparison_text = None
+offline_comparison_plan = None
+latest_linked_comparison = None
 calibration_runtime_id = uuid.uuid4().hex
 live_calibrated_trial = None
 admin_inventory = None
@@ -127,6 +138,8 @@ corner_analyzer = CornerAnalyzer()
 dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 garage_ai = PassiveGarageIntelligence(ROOT / "garage_observations.json")
+tech_monitor = GarageTechMonitor()
+lap_evidence = LapEvidenceTracker()
 setup_plan = SetupPlan()
 setup_plan.set_mode("Build Setup")
 persisted_review_count = 0
@@ -507,7 +520,9 @@ def refresh_garage_sheet(force=False):
         ) if learning.get("context") else ""
         setup_sheet_status.configure(
             text=f"{total} garage values   •   {proposed} highlighted investigations   •   "
-                 f"Setup revision {setup_tracker.revision}" + auto_text
+                 f"Setup revision {setup_tracker.revision}" + auto_text +
+                 ("   •   TECH " + str(latest.get("tech", {}).get("status", "unknown")).upper()
+                  if offline_document is None and ir.is_initialized and ir.is_connected else "")
         )
     else:
         setup_sheet_status.configure(
@@ -536,6 +551,7 @@ ui.set_setup_mode_callback(change_setup_mode)
 def import_offline_setup():
     """Open actual iRacing exported HTML in the existing setup screen."""
     global latest, offline_document, offline_replay_data, garage_sheet_identity
+    global offline_comparison_document, offline_comparison_plan, offline_comparison_text
     if ir.is_initialized and ir.is_connected:
         messagebox.showinfo(
             "Live iRacing session",
@@ -566,6 +582,9 @@ def import_offline_setup():
     ):
         offline_replay_data = None
     offline_document = document
+    offline_comparison_document = None
+    offline_comparison_plan = None
+    offline_comparison_text = None
     latest = {
         "car": document["car"], "car_path": document["car"],
         "track": document["track"], "setup": document["setup"],
@@ -637,7 +656,8 @@ ui.set_ibt_replay_callback(import_recorded_ibt)
 
 
 def compare_offline_setup():
-    """Read-only offline .htm comparison: changed values are not legal clicks."""
+    """Read-only .htm comparison and exact observed-option experiment preview."""
+    global offline_comparison_document, offline_comparison_text, offline_comparison_plan
     if offline_document is None:
         messagebox.showinfo(
             "Compare garage setups",
@@ -711,7 +731,19 @@ def compare_offline_setup():
         ])
     if not diff["changes"]:
         lines.append("\nNo field differences found in these exports.")
-    ui.render_results("\n".join(lines))
+    offline_comparison_plan = None
+    if baseline["car_id"] == "toyota_gr86" and diff["same_track"]:
+        try:
+            offline_comparison_plan = build_observed_gr86_trials(
+                offline_document, other,
+                phase_evidence=(offline_sqlite_report or {}).get("phase_evidence"))
+        except (TypeError, ValueError):
+            offline_comparison_plan = None
+        if offline_comparison_plan is not None:
+            lines.extend(["", "", trial_plan_report(offline_comparison_plan)])
+    offline_comparison_document = other
+    offline_comparison_text = "\n".join(lines)
+    ui.render_results(offline_comparison_text)
     ui.show_page("Setup Engineer")
     ui.show_sheet("Results")
     status.configure(text="Offline setup comparison ready", fg="#86efac")
@@ -722,7 +754,7 @@ ui.set_compare_setup_callback(compare_offline_setup)
 
 def analyze_sqlite_file():
     """Read Race Engineer's existing local telemetry without importing into live DB."""
-    global offline_sqlite_report
+    global offline_sqlite_report, offline_comparison_plan, offline_comparison_text
     if ir.is_initialized and ir.is_connected:
         messagebox.showinfo("Live iRacing", "Disconnect before analyzing offline SQLite telemetry.")
         return
@@ -738,6 +770,19 @@ def analyze_sqlite_file():
         messagebox.showerror("SQLite telemetry analysis", str(exc))
         return
     offline_sqlite_report = result
+    if offline_document is not None and offline_comparison_document is not None:
+        if car_id(offline_document["car"]) == "toyota_gr86":
+            try:
+                offline_comparison_plan = build_observed_gr86_trials(
+                    offline_document, offline_comparison_document,
+                    phase_evidence=result.get("phase_evidence"))
+                offline_comparison_text = (
+                    offline_comparison_text.split(
+                        "GR86 EXACT OBSERVED-OPTION TRIALS")[0].rstrip()
+                    + "\n\n" + trial_plan_report(offline_comparison_plan)
+                ) if offline_comparison_text else trial_plan_report(offline_comparison_plan)
+            except ValueError:
+                pass
     ui.show_sheet("Results")
     refresh_setup_results()
     status.configure(
@@ -826,6 +871,10 @@ def refresh_setup_results():
         main_result = recommendation_report(offline_replay_data) + "\n\n" + main_result
     if offline_sqlite_report is not None:
         main_result = readable_sqlite_report(offline_sqlite_report) + "\n\n" + main_result
+    if offline_comparison_text is not None and offline_document is not None:
+        main_result = offline_comparison_text + "\n\n" + main_result
+    if latest_linked_comparison is not None and ir.is_initialized and ir.is_connected:
+        main_result = linked_results_report(latest_linked_comparison) + "\n\n" + main_result
     ui.render_results(main_result)
 
 
