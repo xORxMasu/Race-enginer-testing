@@ -120,11 +120,15 @@ class PhaseEngineeringTests(unittest.TestCase):
 
     def test_insufficient_laps_or_incidents_reject_recurrence(self):
         a = analyze_phases(make_phase_records(2))
-        self.assertEqual(a["phase_event_total"], 0)
+        self.assertGreater(a["preliminary_phase_events"], 0)
+        self.assertEqual(a["quality_gated_phase_events"], 0)
         b = analyze_phases(make_phase_records(3, incidents_on=2))
         self.assertEqual(b["qualified_clean_laps"], 2)
-        self.assertEqual(b["phase_event_total"], 0)
+        self.assertGreater(b["preliminary_phase_events"], 0)
+        self.assertEqual(b["quality_gated_phase_events"], 0)
         self.assertEqual(b["excluded_lap_counts"]["incident_lap"], 1)
+        one = analyze_phases(make_phase_records(1))
+        self.assertEqual(one["phase_event_total"], 0)
 
     def test_no_fabricated_phases_from_missing_channels(self):
         records = make_phase_records(3)
