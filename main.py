@@ -33,6 +33,12 @@ from setup_engineering import what_if_trials, readable_engineering_report
 from garage_calibration import load_runtime_profile, normalize as calibration_norm
 from garage_calibration_ui import CalibrationWizard
 from garage_autolearn import PassiveGarageIntelligence
+from garage_tech import GarageTechMonitor, readable_tech
+from gr86_experiment_engine import build_observed_gr86_trials, trial_plan_report
+from experiment_history import (
+    create_experiment_tables, LapEvidenceTracker, record_completed_lap,
+    linked_results, linked_results_report,
+)
 from sqlite_telemetry_analysis import analyze_local_sqlite, readable_sqlite_report
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
@@ -43,7 +49,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.13-beta"
+VERSION = "0.9.14-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -58,6 +64,7 @@ db.execute(
     "(captured REAL, car TEXT, track TEXT, topic TEXT, state TEXT, mode TEXT)"
 )
 create_archive_table(db)
+create_experiment_tables(db)
 db.commit()
 ir = irsdk.IRSDK()
 
@@ -114,6 +121,10 @@ latest = {}
 offline_document = None
 offline_replay_data = None
 offline_sqlite_report = None
+offline_comparison_document = None
+offline_comparison_text = None
+offline_comparison_plan = None
+latest_linked_comparison = None
 calibration_runtime_id = uuid.uuid4().hex
 live_calibrated_trial = None
 admin_inventory = None
@@ -127,6 +138,8 @@ corner_analyzer = CornerAnalyzer()
 dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
 garage_ai = PassiveGarageIntelligence(ROOT / "garage_observations.json")
+tech_monitor = GarageTechMonitor()
+lap_evidence = LapEvidenceTracker()
 setup_plan = SetupPlan()
 setup_plan.set_mode("Build Setup")
 persisted_review_count = 0
@@ -507,7 +520,9 @@ def refresh_garage_sheet(force=False):
         ) if learning.get("context") else ""
         setup_sheet_status.configure(
             text=f"{total} garage values   •   {proposed} highlighted investigations   •   "
-                 f"Setup revision {setup_tracker.revision}" + auto_text
+                 f"Setup revision {setup_tracker.revision}" + auto_text +
+                 ("   •   TECH " + str(latest.get("tech", {}).get("status", "unknown")).upper()
+                  if offline_document is None and ir.is_initialized and ir.is_connected else "")
         )
     else:
         setup_sheet_status.configure(
@@ -536,6 +551,7 @@ ui.set_setup_mode_callback(change_setup_mode)
 def import_offline_setup():
     """Open actual iRacing exported HTML in the existing setup screen."""
     global latest, offline_document, offline_replay_data, garage_sheet_identity
+    global offline_comparison_document, offline_comparison_plan, offline_comparison_text
     if ir.is_initialized and ir.is_connected:
         messagebox.showinfo(
             "Live iRacing session",
@@ -566,6 +582,9 @@ def import_offline_setup():
     ):
         offline_replay_data = None
     offline_document = document
+    offline_comparison_document = None
+    offline_comparison_plan = None
+    offline_comparison_text = None
     latest = {
         "car": document["car"], "car_path": document["car"],
         "track": document["track"], "setup": document["setup"],
@@ -637,7 +656,8 @@ ui.set_ibt_replay_callback(import_recorded_ibt)
 
 
 def compare_offline_setup():
-    """Read-only offline .htm comparison: changed values are not legal clicks."""
+    """Read-only .htm comparison and exact observed-option experiment preview."""
+    global offline_comparison_document, offline_comparison_text, offline_comparison_plan
     if offline_document is None:
         messagebox.showinfo(
             "Compare garage setups",
@@ -711,7 +731,21 @@ def compare_offline_setup():
         ])
     if not diff["changes"]:
         lines.append("\nNo field differences found in these exports.")
-    ui.render_results("\n".join(lines))
+    offline_comparison_plan = None
+    if baseline["car_id"] == "toyota_gr86" and diff["same_track"]:
+        try:
+            offline_comparison_plan = build_observed_gr86_trials(
+                offline_document, other,
+                phase_evidence=(offline_sqlite_report or {}).get("phase_evidence"))
+        except (TypeError, ValueError):
+            offline_comparison_plan = None
+        if offline_comparison_plan is not None:
+            lines.extend(["", "", trial_plan_report(offline_comparison_plan)])
+    offline_comparison_document = other
+    offline_comparison_text = "\n".join(lines)
+    ui.render_results(offline_comparison_text)
+    refresh_setup()
+    refresh_smart_advisor()
     ui.show_page("Setup Engineer")
     ui.show_sheet("Results")
     status.configure(text="Offline setup comparison ready", fg="#86efac")
@@ -722,7 +756,7 @@ ui.set_compare_setup_callback(compare_offline_setup)
 
 def analyze_sqlite_file():
     """Read Race Engineer's existing local telemetry without importing into live DB."""
-    global offline_sqlite_report
+    global offline_sqlite_report, offline_comparison_plan, offline_comparison_text
     if ir.is_initialized and ir.is_connected:
         messagebox.showinfo("Live iRacing", "Disconnect before analyzing offline SQLite telemetry.")
         return
@@ -738,6 +772,19 @@ def analyze_sqlite_file():
         messagebox.showerror("SQLite telemetry analysis", str(exc))
         return
     offline_sqlite_report = result
+    if offline_document is not None and offline_comparison_document is not None:
+        if car_id(offline_document["car"]) == "toyota_gr86":
+            try:
+                offline_comparison_plan = build_observed_gr86_trials(
+                    offline_document, offline_comparison_document,
+                    phase_evidence=result.get("phase_evidence"))
+                offline_comparison_text = (
+                    offline_comparison_text.split(
+                        "GR86 EXACT OBSERVED-OPTION TRIALS")[0].rstrip()
+                    + "\n\n" + trial_plan_report(offline_comparison_plan)
+                ) if offline_comparison_text else trial_plan_report(offline_comparison_plan)
+            except ValueError:
+                pass
     ui.show_sheet("Results")
     refresh_setup_results()
     status.configure(
@@ -826,6 +873,10 @@ def refresh_setup_results():
         main_result = recommendation_report(offline_replay_data) + "\n\n" + main_result
     if offline_sqlite_report is not None:
         main_result = readable_sqlite_report(offline_sqlite_report) + "\n\n" + main_result
+    if offline_comparison_text is not None and offline_document is not None:
+        main_result = offline_comparison_text + "\n\n" + main_result
+    if latest_linked_comparison is not None and ir.is_initialized and ir.is_connected:
+        main_result = linked_results_report(latest_linked_comparison) + "\n\n" + main_result
     ui.render_results(main_result)
 
 
@@ -850,6 +901,12 @@ def current_calibrated_trial():
     Also validate every old value still matches the current SDK reading. If
     ANY dependency or stale value changes, the test card is withdrawn.
     """
+    # A known failed-tech or fixed-setup session cannot authorize a live
+    # numeric candidate, regardless of any historic calibration profile.
+    if latest.get("fixed_session") or (
+        latest.get("tech", {}).get("status") == "failed"
+    ):
+        return None
     if not isinstance(live_calibrated_trial, dict):
         return None
     live = live_garage_snapshot()
@@ -944,6 +1001,11 @@ def build_live_candidate():
     mode still provides a complete baseline and tells the user what's missing.
     """
     if setup_plan.mode != "Build Setup" or not latest or not isinstance(latest.get("setup"), dict):
+        return None
+    if offline_document is None and (
+        latest.get("fixed_session") or
+        latest.get("tech", {}).get("status") == "failed"
+    ):
         return None
     if offline_document is not None:
         report = build_from_export(
@@ -1344,6 +1406,46 @@ def refresh_smart_advisor():
             )
 
 
+    # Prominent automatic tech evaluation, without inventing the failed
+    # component or a minimum ride-height rule.
+    if latest and ir.is_initialized and ir.is_connected:
+        tech_status = latest.get("tech", {})
+        tech_message = readable_tech(tech_status)
+        if latest.get("fixed_session"):
+            tech_message += (
+                "\nFIXED SETUP SESSION: Race Engineer will not prescribe "
+                "garage adjustments in this session."
+            )
+        ui.plan_status.configure(
+            text=ui.plan_status.cget("text") + "\n\n" + tech_message)
+        if tech_status.get("status") == "failed":
+            ui.changes_value.configure(
+                text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
+                "Inspect real garage before attempting experiments.")
+    elif (offline_document is not None and
+          isinstance(offline_comparison_plan, dict) and
+          offline_comparison_plan.get("trials")):
+        first = offline_comparison_plan["trials"][0]
+        changes = [
+            " / ".join(x["path"]) + " : " + x["current"] + " -> " + x["test"]
+            for x in first["changes"]
+        ]
+        ui.changes_value.configure(
+            text="EXACT OBSERVED REFERENCE TRIAL — LEGALITY UNVERIFIED\n" +
+            "\n".join(changes))
+        ui.expected_value.configure(
+            text=first["hypothesis"] +
+            "\nThese are observed values from " +
+            str(offline_comparison_plan["reference"]) + " and " +
+            str(offline_comparison_plan["current"]) +
+            ", not verified adjacent clicks or setup-linked telemetry. "
+            "Confirm current garage value and tech, then test one group.")
+        ui.plan_status.configure(
+            text="A/B EXPERIMENT PREVIEW — " + str(offline_comparison_plan["trial_count"]) +
+            " isolated trial groups from your GR86 HTML pair. "
+            "The Garage Setup table still shows the FIRST imported .htm; "
+            "the preview's current value is from the compared file.")
+
 def admin_scan():
     """Explicit local-only scan; also works with iRacing disconnected."""
     global admin_inventory
@@ -1539,6 +1641,7 @@ refresh_diagnostics()
 def tick():
     global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data, offline_sqlite_report, garage_sheet_identity
     global experiment_before, experiment_after, experiment_changes, live_calibrated_trial
+    global latest_linked_comparison, offline_comparison_text, offline_comparison_plan, offline_comparison_document
     now = time.monotonic()
     try:
         if not ir.is_initialized or not ir.is_connected:
@@ -1550,6 +1653,9 @@ def tick():
             if offline_document is not None:
                 offline_document = None
                 offline_replay_data = None
+                offline_comparison_text = None
+                offline_comparison_plan = None
+                offline_comparison_document = None
                 garage_sheet_identity = None
             if offline_sqlite_report is not None:
                 offline_sqlite_report = None
@@ -1587,10 +1693,19 @@ def tick():
             # The SDK's CarPath is the stable vehicle identifier; the display
             # name can differ from the internal 2014 V8 car name.
             setup_car = driver.get("CarPath") or name
+            # Use iRacing's actual track/layout path for automatic setup
+            # identity. Display name alone may omit the circuit configuration.
+            track_path = weekend_info.get("TrackName") or location
+            sim_build = (weekend_info.get("BuildVersion") or
+                         driver_info.get("DriverCarVersion") or "")
+            sim_ruleset = str(weekend_info.get("DCRuleSet") or "default")
+            fixed_session = weekend_info.get("WeekendOptions") or {}
+            session_fixed = fixed_session.get("IsFixedSetup") in (True, 1)
             identity = (setup_car, location, vals.get("SessionNum"))
             if setup_plan.identity != identity:
                 experiment_before, experiment_after, experiment_changes = [], [], ()
                 live_calibrated_trial = None
+                latest_linked_comparison = None
             setup_plan.reset_identity(identity)
             # Prefer explicit garage visibility; never confuse driving in
             # pit lane with being inside the garage.
@@ -1600,11 +1715,27 @@ def tick():
                 (visible is None and vals.get("IsOnTrack") is False
                  and vals.get("OnPitRoad") is not True)
             )
+            old_tech = tech_monitor.last_status.get("status")
+            latest["tech"] = tech_monitor.observe(
+                driver_info=driver_info, car=setup_car, track=track_path,
+                session=vals.get("SessionNum"), setup=latest["setup"],
+                version=sim_build, ruleset=sim_ruleset,
+            )
+            if latest["tech"]["status"] != old_tech:
+                garage_sheet_identity = None
+            latest["fixed_session"] = session_fixed
+            latest["track_path"] = track_path
+            latest["sim_build"] = sim_build
+            latest["sim_ruleset"] = sim_ruleset
+            if latest["tech"]["status"] == "failed":
+                status.configure(
+                    text="FAILED TECH — check iRacing garage before driving",
+                    fg="#fca5a5",
+                )
             try:
                 passive = garage_ai.observe(
-                    car=setup_car, track=location, session=vals.get("SessionNum"),
-                    build=weekend_info.get("BuildVersion"),
-                    ruleset=weekend_info.get("SessionType"),
+                    car=setup_car, track=track_path, session=vals.get("SessionNum"),
+                    build=sim_build, ruleset=sim_ruleset,
                     setup=latest["setup"], in_garage=in_garage,
                 )
                 if passive.get("changes"):
@@ -1660,6 +1791,14 @@ def tick():
             elif in_garage and setup_plan.pinned_findings:
                 # Keep pinned Current -> Suggested rows visible throughout pit work.
                 refresh_garage_sheet()
+            # The applied setup must remain identical from start to finish
+            # of a completed lap before its summary may join an A/B test.
+            lap_evidence.sample(
+                car=setup_car, track=track_path, session=vals.get("SessionNum"),
+                build=sim_build, ruleset=sim_ruleset,
+                setup=latest["setup"], telemetry=vals,
+                tech_status=latest["tech"]["status"],
+            )
             corner_completed = corner_analyzer.sample(name, location, vals)
             if corner_completed and not in_garage and not setup_plan.pending_new_laps:
                 new_findings, _ = corner_analyzer.findings()
@@ -1680,6 +1819,13 @@ def tick():
                 refresh_driver_analysis()
                 refresh_track_guide()
             if completed_lap:
+                evidence = lap_evidence.finalize(completed_lap["lap"])
+                if record_completed_lap(db, evidence=evidence, summary=completed_lap):
+                    latest_linked_comparison = linked_results(
+                        db, car=setup_car, track=track_path,
+                        session=vals.get("SessionNum"), build=sim_build,
+                        ruleset=sim_ruleset,
+                    )
                 if experiment_changes:
                     experiment_after.append(completed_lap)
                 if setup_plan.pending_new_laps:

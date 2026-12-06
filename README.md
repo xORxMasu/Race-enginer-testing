@@ -10,6 +10,16 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
+## v0.9.14-beta: GR86 phase diagnostics, official tech signal and linked A/B tests
+
+**Analyze SQLite** now separates actual GR86 turning samples into on-brake, coast and on-throttle phases, filters implausible telemetry spikes and incident laps, and labels two-lap observations **preliminary** rather than pretending they prove handling faults. Three or more matching clean laps can promote repeated phase evidence. Historical SQLite recordings do **not** prove which setup was loaded.
+
+After importing and comparing two GR86 `.htm` setups, **Results** includes **exact observed reference-value test candidates** (`Current → Reference Test`) isolated by control system, with symmetric spring/damper pairs grouped. Such exported values are NOT legal current-session steps or predicted faster laps, and ABS/TC ruleset-dependent dial changes are held for review.
+
+Live Race Engineer now reads iRacing `DriverInfo.DriverSetupPassedTech` if available: a reported fail blocks live numeric trials and compares observed ride heights to an earlier *tech-pass* snapshot without claiming the lower readout is the cause. Fixed-setup sessions also block live numeric proposals. Incident-free full laps automatically save their *applied setup fingerprint* and tech status for future controlled A/B results; the original SQLite file cannot be retroactively linked.
+
+See [GR86 engineering detail](docs/GR86_ENGINEERING.md). **No simulator automation or guessed legal range is introduced.**
+
 ## v0.9.13-beta: real GR86 garage profile improvements
 
 The garage HTML reader now correctly recognizes GR86 **Tire Type**, **In-Car Dials**, and the colonless **Bump Rubber Length** field. The catalog can distinguish front/rear ARB size and setting, damping clicks, ABS/TC dial readouts, springs, perch offsets and tire pressures from measured weights/heights/tire wear. Comparing two exports groups possible control differences separately from dependent readouts and warns that ride-height changes need independent tech verification. No uploaded user's real setup files are committed and no hard limits or legal click sizes are invented.
@@ -48,14 +58,14 @@ current values if there is **no physical change**.
 after restoring the original control. The SDK may show the old applied value
 until then. See [calibration guide](docs/GARAGE_CALIBRATION.md).
 
-## New: Multi-system analysis + Live Garage Calibration (v0.9.9-beta)
+## Historical: Multi-system analysis + optional legacy calibration module (v0.9.9-beta)
 
 The Holden diagnostic engine now reviews camber, caster, toe, tire temperatures,
 dampers, springs, bump stops, roll centers, wings and other systems alongside
 ARBs and brake bias. **A repeated lap time is not proof of good handling.**
 
 To obtain an exact **Current → Test** number, join a live Holden/Ford garage,
-then use **Setup Engineer → Calibrate Live Garage**. The non-modal wizard
+the original workflow used **Setup Engineer → Calibrate Live Garage** (no longer shown to normal drivers). The legacy wizard
 watches one real, user-attested garage click and requires the initial value to
 be restored before saving the two witnessed legal choices. An explicitly
 confirmed handling symptom can then produce a *conditional numerical trial*
