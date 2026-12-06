@@ -81,6 +81,9 @@ def _one_safe_rollback_group(differences):
 
     A previous passing snapshot is NOT a proof which edit caused failure.
     """
+    if any(item["current"] is None or item["previous_passing"] is None
+           for item in differences):
+        return False
     if len(differences) == 1:
         return True
     if len(differences) != 2:
@@ -138,11 +141,12 @@ class GarageTechMonitor:
             previous = self.last_pass.get("controls", {})
             for path in sorted(set(controls) | set(previous)):
                 old, current = previous.get(path), controls.get(path)
-                if old is None or current is None or physically_equal(old, current):
+                if old is not None and current is not None and physically_equal(old, current):
                     continue
                 result["previous_pass_control_differences"].append({
-                    "path": list(path), "current": str(current),
-                    "previous_passing": str(old),
+                    "path": list(path),
+                    "current": str(current) if current is not None else None,
+                    "previous_passing": str(old) if old is not None else None,
                     "source": "observed_previous_reported_pass_same_session",
                     "cause_proven": False, "current_selection_verified": False,
                 })
