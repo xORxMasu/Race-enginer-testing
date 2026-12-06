@@ -49,7 +49,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.14-beta"
+VERSION = "0.9.15-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -1419,30 +1419,79 @@ def refresh_smart_advisor():
         ui.plan_status.configure(
             text=ui.plan_status.cget("text") + "\n\n" + tech_message)
         if tech_status.get("status") == "failed":
-            ui.changes_value.configure(
-                text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
-                "Inspect real garage before attempting experiments.")
+            rollback = tech_status.get("rollback_group") or []
+            if rollback:
+                restored = [
+                    "  ›  ".join(x["path"]) + "\n" +
+                    "  CURRENT  " + x["current"] +
+                    "  →  RESTORE  " + x["previous_passing"]
+                    for x in rollback
+                ]
+                ui.changes_value.configure(
+                    text="FAILED TECH — TRY EXACT PREVIOUS TECH-PASS VALUE\n\n" +
+                    "\n\n".join(restored))
+                ui.garage_guide_title.configure(text="FAILED TECH — CONTROLLED REVERSION")
+                ui.garage_guide_path.configure(
+                    text="IRACING GARAGE LOCATION\n" +
+                    "\n".join("  ›  ".join(x["path"]) for x in rollback))
+                ui.garage_guide_values.configure(
+                    text="\n".join(x["current"] + " → " +
+                        x["previous_passing"] for x in rollback))
+                ui.garage_guide_steps.configure(
+                    text="These values were seen when the same-session setup "
+                    "previously reported passing tech.\n\n"
+                    "1. Save the failed setup first.\n\n"
+                    "2. Restore the listed value(s) in iRacing and Apply.\n\n"
+                    "3. Confirm that iRacing reports PASSED TECH.\n\n"
+                    "This does not prove which setting caused the failure."
+                )
+            else:
+                ui.changes_value.configure(
+                    text="SETUP TRIAL BLOCKED — iRacing reports FAILED TECH. "
+                    "Restore the most recent known passing saved setup and recheck "
+                    "technical inspection before making performance changes.")
     elif (offline_document is not None and
           isinstance(offline_comparison_plan, dict) and
           offline_comparison_plan.get("trials")):
         first = offline_comparison_plan["trials"][0]
         changes = [
-            " / ".join(x["path"]) + " : " + x["current"] + " -> " + x["test"]
+            " / ".join(x["path"]) + " : " +
+            x["one_click"]["instruction"]
             for x in first["changes"]
         ]
+        ui.goal_value.configure(
+            text="GR86 GARAGE TRIAL — " + first["system"] + " / " + first["axle"]
+        )
         ui.changes_value.configure(
-            text="EXACT OBSERVED REFERENCE TRIAL — LEGALITY UNVERIFIED\n" +
+            text="TEST 1 CLICK TOWARD OBSERVED SETUP\n" +
             "\n".join(changes))
         ui.expected_value.configure(
             text=first["hypothesis"] +
-            "\nThese are observed values from " +
-            str(offline_comparison_plan["reference"]) + " and " +
-            str(offline_comparison_plan["current"]) +
-            ", not verified adjacent clicks or setup-linked telemetry. "
-            "Confirm current garage value and tech, then test one group.")
+            "\n\nThe comparison confirms the two saved values, "
+            "not the number of legal steps between them. "
+            "Save a copy, change only the proposed control group, "
+            "press Apply, and confirm the value and tech status. "
+            "Race Engineer will learn the applied values automatically in live sessions."
+        )
+        ui.garage_guide_title.configure(
+            text="ONE-CLICK TEST — " + first["system"])
+        ui.garage_guide_path.configure(
+            text="IRACING GARAGE LOCATION\n" +
+            "\n".join("  ›  ".join(x["path"]) for x in first["changes"]))
+        ui.garage_guide_values.configure(
+            text="\n".join(x["current"] + " → " +
+                (x["one_click"]["target"] or "next value not yet verified")
+                + " (" + str(x["one_click"]["direction"] or "unknown") + " 1)"
+                for x in first["changes"]))
+        ui.garage_guide_steps.configure(
+            text="1. This is an experiment, not a confirmed handling fix.\n\n"
+            "2. Make only the indicated click in the iRacing garage.\n\n"
+            "3. Apply and verify the actual displayed value and technical inspection.\n\n"
+            "4. Drive clean comparison laps or revert if behavior worsens."
+        )
         ui.plan_status.configure(
             text="A/B EXPERIMENT PREVIEW — " + str(offline_comparison_plan["trial_count"]) +
-            " isolated trial groups from your GR86 HTML pair. "
+            " isolated GR86 trial groups. "
             "The Garage Setup table still shows the FIRST imported .htm; "
             "the preview's current value is from the compared file.")
 
@@ -2010,7 +2059,7 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 gr86 = gr86.replace("53.9%", "50.0%")
                 testfile.write_text(gr86, encoding="utf-8")
                 nextfile = Path(testdir) / "test-gr86-next.htm"
-                nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in", 1), encoding="utf-8")
+                nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in"), encoding="utf-8")
                 filedialog.askopenfilename = lambda **_kwargs: str(testfile)
                 try:
                     ui.import_setup_button.invoke()
@@ -2025,6 +2074,15 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                     filedialog.askopenfilename = choose
                 assert "OFFLINE GARAGE COMPARISON" in ui.results_text.get("1.0", "end")
                 assert "GR86 brake bias is fixed at 50%" in ui.results_text.get("1.0", "end")
+                assert "NEXT TEST" in ui.results_text.get("1.0", "end"), (
+                    "Observed-value click guidance missing in actual Results UI"
+                )
+                assert "TEST 1 CLICK" in ui.changes_value.cget("text"), (
+                    "Concrete one-click GR86 trial missing on Recommendations screen"
+                )
+                assert "ONE-CLICK TEST" in ui.garage_guide_title.cget("text"), (
+                    "Garage location/value guide did not show the click trial"
+                )
         finally:
             close()
     app.after(700, _ui_smoke)
