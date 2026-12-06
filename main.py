@@ -49,7 +49,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.14-beta"
+VERSION = "0.9.15-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -1427,22 +1427,43 @@ def refresh_smart_advisor():
           offline_comparison_plan.get("trials")):
         first = offline_comparison_plan["trials"][0]
         changes = [
-            " / ".join(x["path"]) + " : " + x["current"] + " -> " + x["test"]
+            " / ".join(x["path"]) + " : " +
+            x["one_click"]["instruction"]
             for x in first["changes"]
         ]
+        ui.goal_value.configure(
+            text="GR86 GARAGE TRIAL — " + first["system"] + " / " + first["axle"]
+        )
         ui.changes_value.configure(
-            text="EXACT OBSERVED REFERENCE TRIAL — LEGALITY UNVERIFIED\n" +
+            text="TEST 1 CLICK TOWARD OBSERVED SETUP\n" +
             "\n".join(changes))
         ui.expected_value.configure(
             text=first["hypothesis"] +
-            "\nThese are observed values from " +
-            str(offline_comparison_plan["reference"]) + " and " +
-            str(offline_comparison_plan["current"]) +
-            ", not verified adjacent clicks or setup-linked telemetry. "
-            "Confirm current garage value and tech, then test one group.")
+            "\n\nThe comparison confirms the two saved values, "
+            "not the number of legal steps between them. "
+            "Save a copy, change only the proposed control group, "
+            "press Apply, and confirm the value and tech status. "
+            "Race Engineer will learn the applied values automatically in live sessions."
+        )
+        ui.garage_guide_title.configure(
+            text="ONE-CLICK TEST — " + first["system"])
+        ui.garage_guide_path.configure(
+            text="IRACING GARAGE LOCATION\n" +
+            "\n".join("  ›  ".join(x["path"]) for x in first["changes"]))
+        ui.garage_guide_values.configure(
+            text="\n".join(x["current"] + " → " +
+                (x["one_click"]["target"] or "next value not yet verified")
+                + " (" + str(x["one_click"]["direction"] or "unknown") + " 1)"
+                for x in first["changes"]))
+        ui.garage_guide_steps.configure(
+            text="1. This is an experiment, not a confirmed handling fix.\n\n"
+            "2. Make only the indicated click in the iRacing garage.\n\n"
+            "3. Apply and verify the actual displayed value and technical inspection.\n\n"
+            "4. Drive clean comparison laps or revert if behavior worsens."
+        )
         ui.plan_status.configure(
             text="A/B EXPERIMENT PREVIEW — " + str(offline_comparison_plan["trial_count"]) +
-            " isolated trial groups from your GR86 HTML pair. "
+            " isolated GR86 trial groups. "
             "The Garage Setup table still shows the FIRST imported .htm; "
             "the preview's current value is from the compared file.")
 
