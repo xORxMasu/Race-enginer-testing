@@ -21,8 +21,9 @@ def open_team_pace_dialog(root, store, *, car_id, track_id,
     win.transient(root)
 
     def label(parent, msg, **kw):
-        return tk.Label(parent,text=msg,bg="#17121e",fg="#e9e1f0",
-                        font=("Segoe UI",10),**kw)
+        options={"bg":"#17121e","fg":"#e9e1f0","font":("Segoe UI",10)}
+        options.update(kw)
+        return tk.Label(parent,text=msg,**options)
 
     banner=label(win,"TEAM / PACE TARGETS",font=("Segoe UI",14,"bold"))
     banner.pack(anchor="w",padx=22,pady=(18,4))
