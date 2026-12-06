@@ -1212,8 +1212,8 @@ def refresh_smart_advisor():
         ui.goal_value.configure(
             text=("REAL RECORDED " +
                   ("GR86" if car_id(recorded["car"]) == "toyota_gr86" else "V8") +
-                  " LAPS\n" + times +)
-            "\nThese are recorded timing estimates, not simulated lap times."
+                  " LAPS\n" + times +
+                  "\nThese are recorded timing estimates, not simulated lap times.")
         )
         priorities = recorded.get("garage_review", [])
         if priorities:
