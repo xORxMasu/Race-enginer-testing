@@ -191,7 +191,8 @@ class PaceBenchmarks:
             writer=csv.DictWriter(output,fieldnames=columns)
             writer.writeheader()
             for x in self.data["entries"]:
-                writer.writerow({**x,"lap_time":time_text(x["lap_seconds"])})
+                writer.writerow({k: (time_text(x["lap_seconds"]) if k == "lap_time" else x.get(k, ""))
+                                 for k in columns})
         return len(self.data["entries"])
 
     def compare(self, *, car_id, track_id, driver_best=None,
