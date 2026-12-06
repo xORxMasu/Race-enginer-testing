@@ -10,7 +10,7 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
 
-## New: Toyota GR86 Offline Development (development branch)
+## Toyota GR86 Offline Development
 
 - Import a GR86 garage `.htm` via **Setup Engineer → Import .htm Setup** while iRacing is disconnected.
 - Use **Compare .htm Setups** to see observed differences (including tire readouts), not guessed legal click sizes.
@@ -21,6 +21,14 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota 
 - No live session, paid AI service or automatic downloads are needed for these offline workflows; no invented current GR86 legal ranges, sample laps, or numeric tuning guarantees.
 
 See [GR86 offline development guide](docs/GR86_OFFLINE.md). The 2026 Season 1 GR86 physics update means older official car manuals explain engineering concepts but cannot certify today's garage range or stiffness mapping.
+
+## v0.9.12-beta: automatic garage intelligence + GR86 SQLite analysis
+
+The normal driver interface **no longer asks for calibration clicks**. While the iRacing garage is visible, applied `CarSetup` control values are learned passively and persisted locally, separated by car, track, build and ruleset. Pressure unit conversions and after-run readouts do not create fake setup changes. Prior observed values are labeled **unverified**; hard limits and tech pass are **never guessed**. GR86 brake bias stays fixed at 50%.
+
+**Analyze SQLite** on the Setup Engineer page now reads existing local Race Engineer telemetry databases in read-only mode, summarizes real GR86 observations in Results and highlights missing channels and absent setup links. The `.sto` files and live iRacing garage are never modified.
+
+See [automatic garage intelligence](docs/AUTO_GARAGE_INTELLIGENCE.md).
 
 ## v0.9.10-beta: PSI/kPa garage calibration correction
 
