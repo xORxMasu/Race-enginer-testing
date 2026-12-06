@@ -67,6 +67,34 @@ def extract_tech_result(driver_info):
     }
 
 
+def _control_readouts(car, setup):
+    if not isinstance(setup, dict):
+        return {}
+    return {
+        tuple(path): value for path, value in flatten_setup(setup)
+        if classify_field(car, path)["kind"] != "readout"
+    }
+
+
+def _one_safe_rollback_group(differences):
+    """Only a single control or matching symmetric pair can be suggested.
+
+    A previous passing snapshot is NOT a proof which edit caused failure.
+    """
+    if len(differences) == 1:
+        return True
+    if len(differences) != 2:
+        return False
+    first, second = differences
+    a, b = first["path"], second["path"]
+    if len(a) != len(b) or a[-1] != b[-1]:
+        return False
+    paired = ({a[-2], b[-2]} in
+              ({"LeftFront", "RightFront"}, {"LeftRear", "RightRear"}))
+    return (paired and first["current"] == second["current"] and
+            first["previous_passing"] == second["previous_passing"])
+
+
 def _ride_readouts(setup):
     if not isinstance(setup, dict):
         return {}
@@ -103,7 +131,26 @@ class GarageTechMonitor:
         result["setup_hash"] = digest
         result["ride_height_contrasts"] = []
         result["specific_illegal_setting_known"] = False
+        result["previous_pass_control_differences"] = []
+        result["rollback_group"] = []
         if result["status"] == "failed" and self.last_pass is not None:
+            controls = _control_readouts(car, setup)
+            previous = self.last_pass.get("controls", {})
+            for path in sorted(set(controls) | set(previous)):
+                old, current = previous.get(path), controls.get(path)
+                if old is None or current is None or physically_equal(old, current):
+                    continue
+                result["previous_pass_control_differences"].append({
+                    "path": list(path), "current": str(current),
+                    "previous_passing": str(old),
+                    "source": "observed_previous_reported_pass_same_session",
+                    "cause_proven": False, "current_selection_verified": False,
+                })
+            differences = result["previous_pass_control_differences"]
+            if _one_safe_rollback_group(differences) and all(
+                    classify_field(car, d["path"])["kind"] == "control_candidate"
+                    for d in differences):
+                result["rollback_group"] = differences
             for path, value in _ride_readouts(setup).items():
                 baseline = self.last_pass["heights"].get(path)
                 if baseline is None or physically_equal(value, baseline):
@@ -118,7 +165,10 @@ class GarageTechMonitor:
                     "is_proven_failure_cause": False,
                 })
         if result["status"] == "passed" and digest:
-            self.last_pass = {"digest": digest, "heights": _ride_readouts(setup)}
+            self.last_pass = {
+                "digest": digest, "heights": _ride_readouts(setup),
+                "controls": _control_readouts(car, setup),
+            }
         self.last_status = result
         return result
 
@@ -129,6 +179,18 @@ def readable_tech(result):
         lines = ["IRACING REPORTS: FAILED TECH — do not apply or drive this trial.",
                  "Review coupled ride heights, spring perch, bump rubbers, "
                  "suspension and current garage technical inspection."]
+        if result.get("rollback_group"):
+            lines.append("ACTIONS: try restoring the exact previous reported "
+                         "tech-pass control value(s), then Apply and recheck tech:")
+            for item in result["rollback_group"]:
+                lines.append("  " + " / ".join(item["path"]) + ": " +
+                             item["current"] + " → " +
+                             item["previous_passing"] + " (reversion test, "
+                             "not a confirmed diagnosis or guaranteed tech fix)")
+        elif result.get("previous_pass_control_differences"):
+            lines.append("Several controls differ from the prior reported pass. "
+                         "The failing one is unknown; restore the known passing "
+                         "setup as a complete saved configuration, then inspect.")
         for change in result.get("ride_height_contrasts", ())[:8]:
             lines.append("  " + " / ".join(change["path"]) + ": " +
                          change["tech_pass_readout"] + " -> " +
