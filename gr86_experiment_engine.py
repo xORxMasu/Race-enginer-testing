@@ -167,8 +167,19 @@ def build_observed_gr86_trials(reference_document, current_document, *, phase_ev
         }
         # Prioritize a supported phase ONLY when the recorded exact track
         # identity matches; otherwise prefer easily isolated trials.
-        priority = (0 if relevant else 1, 0 if grouping=="single_control" else 1,
-                    family, axle, tuple(x["path"][-1] for x in changes))
+        provisional_click_counter = all(
+            x["one_click"]["status"] == "predicted_native_click_counter_unverified"
+            for x in changes
+        )
+        # Prefer an interpretable +1/-1 native click trial over a made-up
+        # spring/perch step. This is an *actionability* ranking, never a
+        # predicted fastest setup or proof of a handling diagnosis.
+        priority = (
+            0 if relevant else 1,
+            0 if provisional_click_counter else 1,
+            0 if grouping == "single_control" else 1,
+            family, axle, tuple(x["path"][-1] for x in changes)
+        )
         trials.append((priority, trial))
     trials.sort(key=lambda item: item[0])
     return {
