@@ -10,7 +10,7 @@ from garage_control_catalog import (
     catalog_setup, classify_field, compare_export_catalogs, draft_legal_profile,
 )
 from iracing_setup_export import parse_export
-from v8_garage_profiles import fixed_control
+from v8_garage_profiles import fixed_control, validated_options
 
 
 SYNTHETIC_GR86 = """<!DOCTYPE HTML>
@@ -116,6 +116,14 @@ class RealShapeGR86Tests(unittest.TestCase):
             with self.subTest(path=path):
                 desc = classify_field("toyotagr86", path)
                 self.assertEqual((desc["kind"], desc["family"]), expected)
+
+    def test_untrusted_profile_cannot_promote_fender_height_readout(self):
+        path = ("Chassis", "LeftFront", "FenderHeight")
+        choices = [{"path": list(path), "values": ["23.2 in", "23.1 in"],
+                    "origin": "user_verified_current_open_garage"}]
+        self.assertEqual(
+            validated_options("toyotagr86", self.baseline["setup"],
+                              choices, open_setup=True), ())
 
     def test_distinguish_actual_controls_from_coupled_readouts(self):
         changed = (SYNTHETIC_GR86
