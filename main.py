@@ -28,13 +28,13 @@ from setup_plan import SetupPlan
 from live_setup_coach import live_coaching_status
 from offline_setup_builder import current_session_plan, build_from_export, load_legal_profile
 from iracing_setup_export import parse_export
-from garage_control_catalog import catalog_setup, export_catalog_bundle
+from garage_control_catalog import catalog_setup, export_catalog_bundle, compare_export_catalogs
 from setup_engineering import what_if_trials, readable_engineering_report
 from garage_calibration import load_runtime_profile, normalize as calibration_norm
 from garage_calibration_ui import CalibrationWizard
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
-from v8_garage_profiles import car_id
+from v8_garage_profiles import car_id, KNOWN_CARS
 from setup_results import results_report
 from app_updater import get_update, download_verified, launch_install, require_installed_application, UpdateError, RELEASES_PAGE
 from dashboard_ui import Dashboard
@@ -532,7 +532,7 @@ def import_offline_setup():
     if car_id(document["car"]) is None:
         messagebox.showwarning(
             "Unsupported car",
-            "This builder currently targets the 2014 Holden VF and 2014 Ford FG."
+            "Supported cars: Toyota GR86 Cup, 2014 Holden VF and 2014 Ford FG."
         )
         return
     if offline_replay_data and (
@@ -556,7 +556,10 @@ def import_offline_setup():
     refresh_smart_advisor()
     ui.show_page("Setup Engineer")
     ui.show_sheet("Garage Setup")
-    status.configure(text="Offline garage baseline imported", fg="#86efac")
+    if car_id(document["car"]) == "toyota_gr86":
+        status.configure(text="GR86 Offline Development — imported garage baseline; brake bias fixed at 50%", fg="#86efac")
+    else:
+        status.configure(text="Offline garage baseline imported", fg="#86efac")
 
 
 ui.set_import_setup_callback(import_offline_setup)
@@ -609,6 +612,64 @@ def import_recorded_ibt():
 ui.set_ibt_replay_callback(import_recorded_ibt)
 
 
+def compare_offline_setup():
+    """Read-only offline .htm comparison: changed values are not legal clicks."""
+    if offline_document is None:
+        messagebox.showinfo(
+            "Compare garage setups",
+            "Import the first .htm setup as your baseline, then select the second .htm."
+        )
+        return
+    path = filedialog.askopenfilename(
+        title="Select another iRacing garage .htm to compare",
+        filetypes=[("iRacing garage HTML", "*.htm *.html"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    try:
+        other = parse_export(Path(path).read_bytes())
+        baseline = catalog_setup(
+            offline_document["setup"], car=offline_document["car"],
+            track=offline_document["track"], setup_name=offline_document["setup_name"],
+        )
+        candidate = catalog_setup(
+            other["setup"], car=other["car"], track=other["track"],
+            setup_name=other["setup_name"],
+        )
+        diff = compare_export_catalogs(baseline, candidate)
+    except (OSError, ValueError, TypeError) as exc:
+        messagebox.showerror("Setup comparison failed", str(exc))
+        return
+    fixed = [x for x in baseline["fields"] if x["kind"] == "fixed_control"]
+    lines = [
+        "OFFLINE GARAGE COMPARISON — OBSERVED VALUES ONLY",
+        "Car: " + KNOWN_CARS.get(baseline["car_id"], baseline["car"]),
+        "Baseline: " + offline_document["setup_name"],
+        "Compared: " + other["setup_name"],
+        "Same track: " + ("Yes" if diff["same_track"] else "NO — driving data are not directly comparable"),
+        "Differences: " + str(len(diff["changes"])),
+        "Fixed/non-adjustable fields: " + str(len(fixed)),
+        "",
+        "No numerical click size or handling improvement is proven by two exports.",
+    ]
+    if baseline["car_id"] == "toyota_gr86":
+        lines.append("GR86 brake bias is fixed at 50%: NOT an adjustment candidate.")
+    for item in diff["changes"]:
+        lines.extend([
+            "", " / ".join(item["path"]) + " [" + item["kind"] + "]",
+            "  Baseline: " + str(item["before"]) + "    Compared: " + str(item["after"]),
+        ])
+    if not diff["changes"]:
+        lines.append("\nNo field differences found in these exports.")
+    ui.render_results("\n".join(lines))
+    ui.show_page("Setup Engineer")
+    ui.show_sheet("Results")
+    status.configure(text="Offline setup comparison ready", fg="#86efac")
+
+
+ui.set_compare_setup_callback(compare_offline_setup)
+
+
 
 def export_garage_audit():
     """Export observed fields + an UNVERIFIED legal-options checklist.
@@ -633,13 +694,13 @@ def export_garage_audit():
     if car_id(document.get("car")) is None:
         messagebox.showwarning(
             "Garage audit",
-            "Only legacy Holden VF and Ford FG are supported for this catalog.",
+            "Garage audit supports Toyota GR86 Cup, Holden VF and Ford FG.",
         )
         return
     path = filedialog.asksaveasfilename(
         title="Save garage control audit",
         defaultextension=".json",
-        initialfile="RaceEngineer-V8-Garage-Audit.json",
+        initialfile="RaceEngineer-Garage-Audit.json",
         filetypes=[("JSON audit", "*.json")],
     )
     if not path:
@@ -661,6 +722,7 @@ def export_garage_audit():
         "Garage audit exported",
         f"Saved {summary['field_count']} garage fields.\\n"
         f"{summary['control_candidates']} possible controls, "
+        f"{summary['fixed_controls']} fixed controls, "
         f"{summary['readouts']} readouts, "
         f"{summary['unknown_fields']} unknown.\\n\\n"
         "This is a review checklist, not verified legal ranges. "
@@ -1061,7 +1123,9 @@ def refresh_smart_advisor():
     # This is a presentation-side change; no garage edits or SDK writes.
     if setup_plan.mode == "Build Setup" and offline_document is not None:
         ui.plan_status.configure(
-            text="OFFLINE BASELINE — " + ui.engineering_goal.get().title() +
+            text=("GR86 OFFLINE DEVELOPMENT — brake bias fixed at 50%. "
+                  if car_id(offline_document.get("car")) == "toyota_gr86" else "OFFLINE BASELINE — ") +
+            ui.engineering_goal.get().title() +
             " engineering preview. No new driving required."
         )
     trial = current_calibrated_trial()
@@ -1146,7 +1210,7 @@ def refresh_smart_advisor():
             for lap in recorded["recording_full_laps"]
         )
         ui.goal_value.configure(
-            text="REAL RECORDED HOLDEN LAPS\n" + times +
+            text="REAL RECORDED " + ("GR86" if car_id(recorded["car"]) == "toyota_gr86" else "V8") + " LAPS\n" + times +
             "\nThese are recorded timing estimates, not simulated lap times."
         )
         priorities = recorded.get("garage_review", [])
@@ -1220,7 +1284,7 @@ def admin_choose_folder():
 
 
 def admin_collect_latest():
-    """One-click user-initiated import of matching Holden data.
+    """One-click user-initiated import of matching supported-car data.
 
     Does not access private cloud accounts, decode .sto, modify garages,
     or open unfinished disk telemetry. Only the user's scanned folder.
@@ -1245,12 +1309,7 @@ def admin_collect_latest():
                 document = parse_export(Path(entry["path"]).read_bytes())
             except (OSError, UnicodeError, ValueError):
                 continue
-            if car_id(document.get("car")) != "holden_vf_2014":
-                continue
-            if "roadatlanta" not in "".join(
-                char for char in str(document.get("track", "")).lower()
-                if char.isalnum()
-            ):
+            if car_id(document.get("car")) is None:
                 continue
             offline_document = document
             latest = {
@@ -1262,11 +1321,11 @@ def admin_collect_latest():
             setup_plan.set_mode("Build Setup")
             ui.setup_approach.set("Build Setup")
             garage_sheet_identity = None
-            notes.append("Imported matching Holden / Road Atlanta garage HTML.")
+            notes.append("Imported " + KNOWN_CARS[car_id(document["car"])] + " garage HTML for " + document["track"] + ".")
             break
     if offline_document is None:
         notes.append(
-            "No matching Holden Road Atlanta .htm found. Use Import .htm Setup "
+            "No supported garage .htm found. Use Import .htm Setup "
             "or choose the folder where you saved the export."
         )
     else:
@@ -1289,7 +1348,7 @@ def admin_collect_latest():
             break
         if not accepted:
             notes.append(
-                "No completed matching Holden Road Atlanta .ibt found. "
+                "No completed matching car/track .ibt found. "
                 "Press Alt+L in iRacing, drive a stint, then exit the car."
             )
     refresh_setup()
