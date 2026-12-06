@@ -11,6 +11,16 @@ Race Engineer now recognizes the iRacing `toyotagr86` car path. The offline work
 5. Select **Export Garage Audit** to save a JSON checklist of all fields, potential controls, readouts and fixed controls. Review it against the live iRacing garage before using it for experiments.
 6. **Admin / Data → Scan iRacing Folders** can inventory saved `.ibt`, `.sto` and `.htm`. **Collect Latest Supported Data** attempts matching local offline import. No `.sto` decoding or garage modification occurs.
 
+## Real GR86 garage export structure (v0.9.13-beta)
+
+The importer now handles GR86 export headings **TIRE TYPE** and **IN-CAR DIALS**, including the fixed 50% brake-bias reading, brake-pad choice, ABS setting and TC setting. It also parses the real `Bump Rubber Length<u>…</u>` format (which lacks the ':' separator) as its own field rather than appending its value to front toe.
+
+The GR86 garage control catalog now recognizes separate **front/rear ARB size and setting**, bump rubber length, front/rear bump and rebound clicks, spring rates/perches, camber, toe, starting tire pressure, wing, tire type and in-car dial fields. **Known readouts** including ride height, fender height, crossweight, nose weight, corner weights, last temperatures/pressures and tread remaining are marked as readouts, never directly editable settings.
+
+**Compare .htm Setups** separates potential control/dial differences from dependent readouts; lower ride-height readings produce a tech-verification warning, **not** a fabricated violation or a numerical legal minimum.
+
+These are *observations from exports*, not an official complete GR86 legal-range list. In-car ABS/TC controls may differ by session ruleset; imported values are not evidence of editability. Earlier `TR_2023_S1` setup notes are historical reference material, not current physics calibration. No uploaded private setup or telemetry files are committed to the repository; regression tests use synthetic GR86-shaped fixtures.
+
 ## GR86: fixed brake bias
 
 The Toyota GR86 brake bias is **50% and non-adjustable**. Imported brake-bias values remain visible verbatim for audit. Brake-bias fields are classified as `fixed_control`, have `editable: false`, have no legal selectable values, cannot be selected for live calibration, and are filtered from generic investigation highlights and numeric trial profiles—even if an untrusted profile claims the values were verified.
