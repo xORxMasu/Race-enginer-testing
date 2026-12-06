@@ -1,6 +1,6 @@
 # Race Engineer
 
-Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **2014 Holden VF Commodore** and **2014 Ford FG Falcon**.
+Experimental Windows iRacing telemetry and setup-analysis tool for the **Toyota GR86 Cup**, **2014 Holden VF Commodore** and **2014 Ford FG Falcon**.
 
 ## Getting started
 
@@ -9,6 +9,18 @@ Experimental Windows iRacing telemetry and setup-analysis tool for the legacy **
 3. Click **Import .htm Setup** and select an iRacing Garage Export to load a setup baseline offline.
 4. Click **Export Garage Audit** to save a structured JSON list of the observed setup fields, likely control families, readouts and unverified legal-options checklist.
 5. Review the results before making garage adjustments. The exported audit **does not** prove any control is editable or establish legal ranges or step sizes.
+
+## New: Toyota GR86 Offline Development (development branch)
+
+- Import a GR86 garage `.htm` via **Setup Engineer → Import .htm Setup** while iRacing is disconnected.
+- Use **Compare .htm Setups** to see observed differences (including tire readouts), not guessed legal click sizes.
+- Replay a matching finished `.ibt` offline via **Replay .ibt Laps**. The car/track must match; the recording still cannot prove the setup file used.
+- Export a JSON **Garage Audit** showing fields, control candidates, readouts and **non-adjustable controls**.
+- **GR86 brake bias is locked at 50%**, appears as a fixed/read-only field, and is excluded from calibration and recommendation paths, including untrusted imported option profiles.
+- Historical Holden-specific 2016 suspension checks are not applied to the GR86.
+- No live session, paid AI service or automatic downloads are needed for these offline workflows; no invented current GR86 legal ranges, sample laps, or numeric tuning guarantees.
+
+See [GR86 offline development guide](docs/GR86_OFFLINE.md). The 2026 Season 1 GR86 physics update means older official car manuals explain engineering concepts but cannot certify today's garage range or stiffness mapping.
 
 ## v0.9.10-beta: PSI/kPa garage calibration correction
 
@@ -56,7 +68,7 @@ Documentation: [Admin data collection](docs/ADMIN_LOCAL_COLLECTION.md).
 - Live iRacing telemetry and repeatable corner-event observations.
 - Garage import and baseline-preserving offline setup planning.
 - Offline spring-rate, static chassis-balance and sourced ride-frequency calculations; goal-driven what-if previews remain experimental.
-- Source-grounded control catalog for Holden/Ford, with explicit distinction between observed readings and possible adjustments.
+- Source-grounded control catalog for GR86/Holden/Ford, with explicit distinction between observed readings and possible adjustments.
 - Controlled comparison of real clean laps after manually making a garage change.
 
 **Not yet implemented:** independently verified full legal control profiles, calibrated setup optimization, automatic application to iRacing, or native `.sto` generation. No guaranteed lap-time gain.

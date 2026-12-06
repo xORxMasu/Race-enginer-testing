@@ -1,4 +1,4 @@
-"""Conservative field classification for legacy V8 Supercars.
+"""Conservative field classification for supported iRacing cars.
 
 Historical iRacing documentation supports setup *families*, not a current
 per-car table of legal garage values. The SDK's CarSetup snapshot is not an
@@ -16,9 +16,10 @@ SOURCES = (
 KNOWN_CARS = {
     "holden_vf_2014": "2014 Holden VF Commodore",
     "ford_fg_2014": "2014 Ford FG Falcon",
+    "toyota_gr86": "Toyota GR86 Cup",
 }
 
-# Historical documentation is evidence of a *system*, never evidence that a
+# Legacy V8 historical documentation is evidence of a *system*, never evidence that a
 # given row is editable in a current iRacing build or session.
 DOCUMENTED = {
     "spring": ("springrate", "springstiffness"),
@@ -59,19 +60,37 @@ def car_id(name):
         return "holden_vf_2014"
     if ("fg" in text and ("ford" in text or "falcon" in text)) or text == "v8supercarsford2014":
         return "ford_fg_2014"
+    if text in ("toyotagr86", "toyotagr86cup", "gr86", "toyotagr86cupcar") or ("toyota" in text and "gr86" in text):
+        return "toyota_gr86"
     return None
+
+
+BRAKE_BIAS_FIELDS = frozenset(("brakebias", "brakebalance", "brakepressurebias"))
+
+
+def fixed_control(car, path):
+    """Car-specific non-adjustable control policy; never infer from numeric values."""
+    if car_id(car) == "toyota_gr86" and path and _compact(path[-1]) in BRAKE_BIAS_FIELDS:
+        return {"reason": "GR86 brake bias is locked at 50%; not adjustable", "value": "50%"}
+    return None
+
 
 def field_evidence(car, path):
     """Describe evidence only; never imply a numeric adjustment is safe."""
     if not car_id(car) or not path:
         return {"status": "unsupported", "family": None, "legal_values": None}
+    if fixed_control(car, path):
+        return {"status": "fixed_non_adjustable", "family": "brake bias", "legal_values": None}
     leaf = _compact(path[-1])
     if not leaf or any(term in leaf for term in OBSERVATIONS):
         return {"status": "measurement_or_unknown", "family": None, "legal_values": None}
     for family, aliases in DOCUMENTED.items():
         if leaf in aliases:
-            return {"status": "historically_documented_live_unverified",
-                    "family": family, "legal_values": None}
+            return {"status": (
+                        "historically_documented_live_unverified"
+                        if car_id(car) in ("holden_vf_2014", "ford_fg_2014")
+                        else "unverified"
+                    ), "family": family, "legal_values": None}
     for family, aliases in POSSIBLE.items():
         if leaf in aliases:
             return {"status": "unverified", "family": family, "legal_values": None}
@@ -109,7 +128,7 @@ def validated_options(car, car_setup, options, *, open_setup=False):
         path = tuple(str(p) for p in path)
         if not path or path not in current or len(choices) < 2:
             continue
-        if field_evidence(car, path)["status"] == "measurement_or_unknown":
+        if fixed_control(car, path) or field_evidence(car, path)["status"] in ("measurement_or_unknown", "fixed_non_adjustable"):
             continue
         if len(set(map(str, choices))) != len(choices):
             continue

@@ -1,4 +1,4 @@
-"""Evidence-gated, multi-area setup assessment for legacy V8 Supercars.
+"""Evidence-gated, multi-area setup assessment for supported cars.
 
 This is NOT Coach Dave's proprietary tuning algorithm. Public Setup IQ docs
 describe a workflow with several suggestions, manual garage edits and iterative
@@ -39,6 +39,8 @@ def rank_investigations(findings, *, car, limit=MAX_TOPICS):
         topic = str(finding.get("setting", "")).strip().lower()
         if topic not in SUPPORTED_TOPICS or topic in seen:
             continue
+        if car_id(car) == "toyota_gr86" and topic == "brake bias":
+            continue
         try:
             laps = int(finding.get("laps", 0))
             votes = int(finding.get("votes", 0))
@@ -59,7 +61,7 @@ def review_summary(findings, *, car):
     """Human-readable safety state without numerical time/handling promises."""
     topics = rank_investigations(findings, car=car)
     if not car_id(car):
-        return "Unsupported car: V8 setup assessment unavailable."
+        return "Unsupported car: setup assessment unavailable."
     if not topics:
         return "Need at least 3 clean laps showing repeatable observations."
     return (

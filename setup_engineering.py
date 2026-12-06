@@ -1,4 +1,4 @@
-"""Offline, physics-informed garage engineering for legacy 2014 V8 Supercars.
+"""Offline, physics-informed garage engineering for supported iRacing cars.
 
 The calculated outputs are spring/wheel-rate metrics, not an iRacing vehicle
 simulation. No car mass, lever ratio, ARB stiffness, lap time or garage limit is
@@ -601,7 +601,9 @@ def readable_engineering_report(report):
     """Summarize numerical calculations and the absence of performance claims."""
     physics = report["physics"]
     lines = [
-        "OFFLINE V8 ENGINEERING PREVIEW — not a real car simulator",
+        ("GR86 OFFLINE ENGINEERING PREVIEW — not a real car simulator"
+         if car_id(report["car"]) == "toyota_gr86" else
+         "OFFLINE V8 ENGINEERING PREVIEW — not a real car simulator"),
         "Car: " + report["car"],
         "Track label: " + report["track"],
         "Goal: " + report["goal"],

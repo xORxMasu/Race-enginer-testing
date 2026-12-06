@@ -138,6 +138,7 @@ class Dashboard:
         self.on_import_setup = None
         self.on_export_control_audit = None
         self.on_ibt_replay = None
+        self.on_compare_setup = None
         self.on_engineering_goal_change = None
         self.on_garage_calibration = None
         self.on_admin_scan = None
@@ -459,7 +460,7 @@ class Dashboard:
             compact=True)
         self.admin_scan_button.pack(side="left", padx=(0, 9))
         self.admin_collect_button = action_button(
-            commands, "Collect Latest Holden Data",
+            commands, "Collect Latest Supported Data",
             command=lambda: self.on_admin_collect_latest()
             if self.on_admin_collect_latest else None, compact=True)
         self.admin_collect_button.pack(side="left", padx=(0, 9))
@@ -616,6 +617,12 @@ class Dashboard:
             compact=True,
         )
         self.import_ibt_button.pack(side="right", padx=(12, 2))
+        self.compare_setup_button = action_button(
+            goal_row, "Compare .htm Setups",
+            command=lambda: self.on_compare_setup() if self.on_compare_setup else None,
+            compact=True,
+        )
+        self.compare_setup_button.pack(side="right", padx=(9, 2))
         self.calibrate_garage_button = action_button(
             goal_row, "Calibrate Live Garage",
             command=lambda: (
@@ -834,6 +841,9 @@ class Dashboard:
 
     def set_ibt_replay_callback(self, callback):
         self.on_ibt_replay = callback
+
+    def set_compare_setup_callback(self, callback):
+        self.on_compare_setup = callback
 
     def set_export_control_audit_callback(self, callback):
         self.on_export_control_audit = callback

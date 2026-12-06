@@ -1,4 +1,4 @@
-"""Free offline V8 engineering: replay actual .ibt samples into production analyzers.
+"""Offline supported-car engineering: replay actual .ibt samples into analyzers.
 
 No cloud calls, fabricated lap data, car physics simulation, guessed setup clicks,
 .STO writes, or automatic garage manipulation. Car and track must match the
@@ -14,7 +14,7 @@ from auto_corner import CornerAnalyzer, detect_corners
 from car_dynamics import DynamicsAnalyzer, OPTIONAL_CHANNELS
 from setup_assessment import rank_investigations
 from setup_engineering import engineering_metrics
-from v8_garage_profiles import car_id
+from v8_garage_profiles import car_id, fixed_control
 from garage_sheet import flatten_setup
 from holden_protocols import protocol_audit
 from advanced_setup_diagnosis import replay_dynamics, multi_system_review, readable_review
@@ -153,7 +153,7 @@ def _ten_pct_split_times(recording, raw_indices):
             for k in range(10)]
 
 
-def _diagnostic_rows(findings, setup, eligible_names):
+def _diagnostic_rows(findings, setup, eligible_names, *, car=None):
     """Actionable garage *locations*, never unverified legal target numbers."""
     current = dict(flatten_setup(setup)) if isinstance(setup, dict) else {}
     rows = []
@@ -162,6 +162,8 @@ def _diagnostic_rows(findings, setup, eligible_names):
         if not info:
             continue
         path = info['possible_field']
+        if car is not None and fixed_control(car, path):
+            continue
         path_available = path in current
         rows.append({
             'topic': f['setting'], 'track_pct': f['pct'],
@@ -311,13 +313,18 @@ def analyze_ibt_file(source, *, setup_document=None, max_clean_laps=8):
         'dynamics_note': dyn_note,
         'matching_car_and_track': bool(setup_document),
         'setup_identity_proven_same_as_recording': False,
-        'garage_review': _diagnostic_rows(findings, setup, eligible_names),
-        'historical_2016_legacy_checks': _historical_checks(setup),
+        'garage_review': _diagnostic_rows(findings, setup, eligible_names, car=car),
+        'historical_2016_legacy_checks': (
+            _historical_checks(setup) if car_id(car) == 'holden_vf_2014' else []
+        ),
         'engineering_calculations': engineering_metrics(setup) if setup else None,
         'multi_system_sensor_report': wide_sensor_report,
         'multi_system_garage_review': wide_setup_report,
         'legal_numeric_targets': [],
-        'garage_protocol_audit': protocol_audit(setup, car=car, track=track) if setup else None,
+        'garage_protocol_audit': (
+            protocol_audit(setup, car=car, track=track)
+            if setup and car_id(car) in ('holden_vf_2014', 'ford_fg_2014') else None
+        ),
         'locally_generated_no_fees': True,
         'warnings': [
             'These are real recorded sensor samples; the car was not physically simulated.',
@@ -335,7 +342,7 @@ def recommendation_report(report):
     """Human-readable concrete observations, with never-fabricated target values."""
     good = report['recording_full_laps']
     lines = [
-        'HOLDEN OFFLINE REPLAY — ACTUAL RECORDED TELEMETRY',
+        'OFFLINE REPLAY — ACTUAL RECORDED TELEMETRY',
         'Car: ' + report['car'],
         'Track: ' + report['track'],
         str(len(good)) + ' complete quality-gated laps; ' +

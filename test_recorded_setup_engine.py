@@ -7,7 +7,7 @@ from recorded_setup_engine import analyze_ibt_file, recommendation_report
 from test_iracing_setup_export import SYNTHETIC
 
 
-def telemetry_ibt(laps=3, bad_lap=None, track='testtrack full'):
+def telemetry_ibt(laps=3, bad_lap=None, track='testtrack full', carpath='v8supercars holden2014'):
     hz, per_lap = 60, 1860
     columns = [
         ('SessionTime', 5, 0), ('Lap', 2, 8),
@@ -23,7 +23,7 @@ def telemetry_ibt(laps=3, bad_lap=None, track='testtrack full'):
     info = (
         'WeekendInfo:\n TrackName: ' + track + '\n'
         'DriverInfo:\n DriverCarIdx: 0\n Drivers:\n'
-        ' - CarIdx: 0\n   CarPath: v8supercars holden2014\n'
+        ' - CarIdx: 0\n   CarPath: ' + carpath + '\n'
     ).encode()
     info_off = 144 + 144 * len(columns)
     data_off = info_off + len(info)

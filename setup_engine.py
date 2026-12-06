@@ -1,4 +1,4 @@
-"""Race Engineer offline setup guidance for legacy V8 Supercars.
+"""Race Engineer offline setup guidance for supported iRacing cars.
 
 Conservative, driver-reported handling guidance only. Garage availability and
 numeric setting ranges must be checked against the selected car in iRacing.
@@ -56,11 +56,20 @@ GUIDANCE = {
 }
 
 
-def recommendation(symptom):
+def recommendation(symptom, *, car=None):
     if symptom not in GUIDANCE:
         return {"category": "Review", "setting": "Insufficient data",
                 "advice": "Select a handling symptom before changing the setup."}
     category, setting, advice = GUIDANCE[symptom]
+    if car_id(car) == "toyota_gr86" and setting == "Brake bias":
+        return {
+            "category": "Braking", "setting": "Braking technique / tire balance",
+            "advice": (
+                "Toyota GR86 brake bias is locked at 50%. Never recommend a brake-bias "
+                "adjustment; inspect braking input, tire condition, downshifts "
+                "and available suspension settings instead."
+            ),
+        }
     return {"category": category, "setting": setting, "advice": advice}
 
 
@@ -74,7 +83,7 @@ def verified_car(car):
 
 def snapshot(car, track, symptom, lap_report, position_report):
     """Inputs for the optional local AI. Does not transmit raw driver metadata."""
-    r = recommendation(symptom)
+    r = recommendation(symptom, car=car)
     return {
         "car": verified_car(car),
         "track": str(track or "Unknown")[:100],

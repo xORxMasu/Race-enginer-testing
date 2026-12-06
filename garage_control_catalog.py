@@ -1,4 +1,4 @@
-"""V8 garage-control catalog and review-template generation.
+"""Car-aware garage-control catalog and review-template generation.
 
 A garage HTML export is a snapshot, NOT a list of editable controls or legal
 ranges. This module separates observations from plausible adjustments, records
@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 
 from garage_sheet import flatten_setup
-from v8_garage_profiles import KNOWN_CARS, car_id, field_evidence
+from v8_garage_profiles import KNOWN_CARS, car_id, field_evidence, fixed_control
 
 SCHEMA = 1
 
@@ -84,6 +84,10 @@ def classify_field(car, path):
     if car_id(car) is None:
         return {"kind": "unsupported_car", "family": None,
                 "evidence": "unknown_vehicle"}
+    locked = fixed_control(car, path)
+    if locked:
+        return {"kind": "fixed_control", "family": "Brake bias",
+                "evidence": locked["reason"]}
     family = ALIASES.get(leaf)
     if family:
         historical = field_evidence(car, path)
@@ -104,8 +108,14 @@ def catalog_setup(setup, *, car, track="", setup_name=""):
             "path": list(path), "value": text,
             "kind": desc["kind"], "family": desc["family"],
             "evidence": desc["evidence"],
-            "review_hints": list(REVIEW_HINTS.get(desc["family"], ())),
-            "editable": None, "legal_choices_verified": False,
+            "review_hints": (
+                ["FIXED: GR86 brake bias is locked at 50%; never recommend a change."]
+                if desc["kind"] == "fixed_control" else
+                list(REVIEW_HINTS.get(desc["family"], ()))
+            ),
+            "editable": False if desc["kind"] == "fixed_control" else None,
+            "fixed_value": "50%" if desc["kind"] == "fixed_control" else None,
+            "legal_choices_verified": False,
         })
     counts = Counter(x["kind"] for x in fields)
     return {
@@ -114,10 +124,12 @@ def catalog_setup(setup, *, car, track="", setup_name=""):
         "fields": fields, "field_count": len(fields),
         "control_candidates": counts["control_candidate"],
         "readouts": counts["readout"],
+        "fixed_controls": counts["fixed_control"],
         "unknown_fields": counts["unknown"] + counts["unsupported_car"],
         "legal_controls_confirmed": 0,
         "note": ("Values are from an exported snapshot, not the legal option list. "
-                 "No automatic adjustability or tuning directions are certified."),
+                 "Fixed controls are non-adjustable; no other automatic adjustability "
+                 "or tuning directions are certified."),
     }
 
 
