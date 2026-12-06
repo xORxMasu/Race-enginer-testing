@@ -73,8 +73,8 @@ class RealShapeGR86Tests(unittest.TestCase):
         dials = data["Chassis"]["InCarDials"]
         self.assertEqual(dials["BrakePressureBias"], "50.0%")
         self.assertEqual(dials["BrakePads"], "High friction")
-        self.assertEqual(dials["AbsSetting"], "2 (ABS)")
-        self.assertEqual(dials["TcSetting"], "1 (TC)")
+        self.assertEqual(dials["ABSSetting"], "2 (ABS)")
+        self.assertEqual(dials["TCSetting"], "1 (TC)")
 
     def test_colonless_bump_rubber_length_not_appended_to_toe(self):
         front = self.baseline["setup"]["Chassis"]["Front"]
