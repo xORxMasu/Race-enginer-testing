@@ -32,6 +32,8 @@ from garage_control_catalog import catalog_setup, export_catalog_bundle, compare
 from setup_engineering import what_if_trials, readable_engineering_report
 from garage_calibration import load_runtime_profile, normalize as calibration_norm
 from garage_calibration_ui import CalibrationWizard
+from garage_autolearn import PassiveGarageIntelligence
+from sqlite_telemetry_analysis import analyze_local_sqlite, readable_sqlite_report
 from recorded_setup_engine import analyze_ibt_file, recommendation_report, export_replay_report
 from admin_data_collection import scan_iracing_data, human_admin_report, public_diagnostics
 from v8_garage_profiles import car_id, KNOWN_CARS
@@ -41,7 +43,7 @@ from dashboard_ui import Dashboard
 from units import speed_from_mps, fuel_from_liters, temperature_from_c, unitized_lap_summary
 from setup_engine import CATEGORIES, recommendation, verified_car, snapshot
 
-VERSION = "0.9.11-beta"
+VERSION = "0.9.12-beta"
 RELEASES_URL = "https://github.com/xORxMasu/Race-enginer-testing/releases"
 RELEASES_API_URL = "https://api.github.com/repos/xORxMasu/Race-enginer-testing/releases?per_page=10"
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "RaceEngineer"
@@ -111,6 +113,7 @@ session = ""
 latest = {}
 offline_document = None
 offline_replay_data = None
+offline_sqlite_report = None
 calibration_runtime_id = uuid.uuid4().hex
 live_calibrated_trial = None
 admin_inventory = None
@@ -123,6 +126,7 @@ position_analyzer = PositionComparison()
 corner_analyzer = CornerAnalyzer()
 dynamics_analyzer = DynamicsAnalyzer()
 setup_tracker = SetupTracker()
+garage_ai = PassiveGarageIntelligence(ROOT / "garage_observations.json")
 setup_plan = SetupPlan()
 setup_plan.set_mode("Build Setup")
 persisted_review_count = 0
@@ -160,7 +164,7 @@ keys = [
     "RFtempCL", "RFtempCM", "RFtempCR", "LRtempCL",
     "LRtempCM", "LRtempCR", "RRtempCL", "RRtempCM",
     "RRtempCR", "LFshockDefl", "RFshockDefl",
-    "LRshockDefl", "RRshockDefl", "IsOnTrack", "OnPitRoad",
+    "LRshockDefl", "RRshockDefl", "IsOnTrack", "OnPitRoad", "IsGarageVisible",
     *[item for item in OPTIONAL_CHANNELS if item not in (
         "LFshockDefl", "RFshockDefl", "LRshockDefl", "RRshockDefl")],
 ]
@@ -466,6 +470,20 @@ def refresh_garage_sheet(force=False):
         return
     garage_sheet_identity = digest
     groups = offline_replay_rows(setup_plan.rows(setup, live_findings))
+    # Observed endpoints add context but never create a certified legal click.
+    if offline_document is None and ir.is_initialized and ir.is_connected:
+        for rows in groups.values():
+            for row in rows:
+                if not row.get("reason"):
+                    continue
+                previous = garage_ai.previous_observed_value(
+                    latest.get("car_path") or latest.get("car"),
+                    row["path"], row["current"])
+                if previous is not None:
+                    row["reason"] += (
+                        " Previous applied value: " + previous +
+                        " (observed only; NOT a verified legal increment)."
+                    )
     trial = current_calibrated_trial()
     if trial:
         for change in trial["garage_changes"]:
@@ -481,9 +499,15 @@ def refresh_garage_sheet(force=False):
     ui.render_sheet(groups)
     total, proposed = summarize_sheet(groups)
     if total:
+        learning = garage_ai.summary() if offline_document is None else {}
+        auto_text = (
+            "   •   AUTO LEARNING " + str(learning["controls_seen"]) +
+            " controls / " +
+            str(learning["controls_with_multiple_values"]) + " changed"
+        ) if learning.get("context") else ""
         setup_sheet_status.configure(
             text=f"{total} garage values   •   {proposed} highlighted investigations   •   "
-                 f"Setup revision {setup_tracker.revision}"
+                 f"Setup revision {setup_tracker.revision}" + auto_text
         )
     else:
         setup_sheet_status.configure(
@@ -670,6 +694,36 @@ def compare_offline_setup():
 ui.set_compare_setup_callback(compare_offline_setup)
 
 
+def analyze_sqlite_file():
+    """Read Race Engineer's existing local telemetry without importing into live DB."""
+    global offline_sqlite_report
+    if ir.is_initialized and ir.is_connected:
+        messagebox.showinfo("Live iRacing", "Disconnect before analyzing offline SQLite telemetry.")
+        return
+    path = filedialog.askopenfilename(
+        title="Open Race Engineer telemetry SQLite database",
+        filetypes=[("SQLite telemetry", "*.sqlite3 *.sqlite *.db"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    try:
+        result = analyze_local_sqlite(path, required_car="toyota_gr86")
+    except (ValueError, OSError) as exc:
+        messagebox.showerror("SQLite telemetry analysis", str(exc))
+        return
+    offline_sqlite_report = result
+    ui.show_sheet("Results")
+    refresh_setup_results()
+    status.configure(
+        text="GR86 SQLite: " + str(result["matched_samples"]) +
+             " real samples analyzed; no setup linkage claimed",
+        fg="#86efac",
+    )
+
+
+ui.set_sqlite_import_callback(analyze_sqlite_file)
+
+
 
 def export_garage_audit():
     """Export observed fields + an UNVERIFIED legal-options checklist.
@@ -743,7 +797,9 @@ def refresh_setup_results():
         mode=setup_plan.mode, note=setup_plan.note,
     )
     if offline_replay_data is not None:
-        main_result = recommendation_report(offline_replay_data) +             "\n\n" + main_result
+        main_result = recommendation_report(offline_replay_data) + "\n\n" + main_result
+    if offline_sqlite_report is not None:
+        main_result = readable_sqlite_report(offline_sqlite_report) + "\n\n" + main_result
     ui.render_results(main_result)
 
 
@@ -1455,7 +1511,7 @@ refresh_diagnostics()
 
 
 def tick():
-    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data
+    global latest, last_commit, last_try, count, track_metadata, track_split_info, offline_document, offline_replay_data, offline_sqlite_report, garage_sheet_identity
     global experiment_before, experiment_after, experiment_changes, live_calibrated_trial
     now = time.monotonic()
     try:
@@ -1469,6 +1525,8 @@ def tick():
                 offline_document = None
                 offline_replay_data = None
                 garage_sheet_identity = None
+            if offline_sqlite_report is not None:
+                offline_sqlite_report = None
             ir.freeze_var_buffer_latest()
             try:
                 driver_info = read("DriverInfo") or {}
@@ -1508,7 +1566,26 @@ def tick():
                 experiment_before, experiment_after, experiment_changes = [], [], ()
                 live_calibrated_trial = None
             setup_plan.reset_identity(identity)
-            in_garage = vals.get("IsOnTrack") is not True or vals.get("OnPitRoad") is True
+            # Prefer explicit garage visibility; never confuse driving in
+            # pit lane with being inside the garage.
+            visible = vals.get("IsGarageVisible")
+            in_garage = (
+                visible is True or
+                (visible is None and vals.get("IsOnTrack") is False
+                 and vals.get("OnPitRoad") is not True)
+            )
+            try:
+                passive = garage_ai.observe(
+                    car=setup_car, track=location, session=vals.get("SessionNum"),
+                    build=weekend_info.get("BuildVersion"),
+                    ruleset=weekend_info.get("SessionType"),
+                    setup=latest["setup"], in_garage=in_garage,
+                )
+                if passive.get("changes"):
+                    garage_sheet_identity = None
+            except OSError:
+                # Disk issues should not interrupt live telemetry.
+                pass
             before_findings, _ = corner_analyzer.findings()
             if in_garage:
                 setup_plan.enter_garage(before_findings, latest["setup"])
@@ -1746,16 +1823,10 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 )
                 ui.engineering_goal.set("balanced")
                 ui._engineering_goal_changed()
-                # The real Windows UI must expose the new non-modal wizard,
-                # and refuse to capture data while iRacing is disconnected.
-                ui.calibrate_garage_button.invoke()
-                calibration_windows = [
-                    child for child in app.winfo_children()
-                    if isinstance(child, tk.Toplevel)
-                    and "Live Garage Calibration" in child.title()
-                ]
-                assert calibration_windows, "Live garage calibration wizard did not open"
-                calibration_windows[0].destroy()
+                # Drivers do not have to run the click-and-restore wizard.
+                assert hasattr(ui, "sqlite_import_button")
+                assert not hasattr(ui, "calibrate_garage_button")
+                assert garage_ai.summary()["verified_legal_limits"] == 0
                 assert "engineering_preview" in data, "Engineering metrics were not exported"
                 assert data["engineering_preview"]["safe_to_apply_without_live_validation"] is False
                 assert "OFFLINE V8 ENGINEERING PREVIEW" in ui.expected_value.cget("text"), (
