@@ -58,7 +58,7 @@ def parse_export(source):
             "FRONT", "REAR", "TIRE TYPE", "IN-CAR DIALS",
         }:
             continue
-        section = "General" if heading == "TIRE TYPE" else field_key(heading)
+        section = "General" if heading == "TIRE TYPE" else field_key(heading.lower())
         identity = (phase, section)
         if identity in seen:
             raise ValueError("Duplicate garage section")
