@@ -34,6 +34,14 @@ class GR86OfflineTests(unittest.TestCase):
         self.assertIsNone(car_id("Toyota GR Supra GT4"))
         self.assertEqual(self.document["track"], "testtrack full")
 
+    def test_gr86_does_not_inherit_legacy_v8_documented_status(self):
+        path = ("Chassis", "LeftFront", "SpringRate")
+        self.assertEqual(field_evidence(GR86, path)["status"], "unverified")
+        self.assertEqual(
+            field_evidence("v8supercars holden2014", path)["status"],
+            "historically_documented_live_unverified",
+        )
+
     def test_locked_brake_bias_is_visible_but_not_editable(self):
         path = ("Chassis", "Front", "BrakePressureBias")
         self.assertEqual(fixed_control(GR86, path)["value"], "50%")
