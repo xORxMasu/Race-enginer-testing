@@ -2059,7 +2059,7 @@ if os.environ.get("RACE_ENGINEER_UI_SMOKE") == "1":
                 gr86 = gr86.replace("53.9%", "50.0%")
                 testfile.write_text(gr86, encoding="utf-8")
                 nextfile = Path(testdir) / "test-gr86-next.htm"
-                nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in", 1), encoding="utf-8")
+                nextfile.write_text(gr86.replace("743 lbs/in", "790 lbs/in"), encoding="utf-8")
                 filedialog.askopenfilename = lambda **_kwargs: str(testfile)
                 try:
                     ui.import_setup_button.invoke()
