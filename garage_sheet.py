@@ -19,6 +19,16 @@ def flatten_setup(obj, path=(), depth=0):
             if str(key) in SKIP_LEAVES:
                 continue
             yield from flatten_setup(value, path + (str(key),), depth + 1)
+    elif isinstance(obj, (list, tuple)):
+        # iRacing exports outside/middle/inside tread temperatures and wear
+        # as short ordered lists. Preserve these readouts visibly rather
+        # than silently dropping their entire garage field.
+        if 0 < len(obj) <= 8 and all(
+                isinstance(item, (str, int, float, bool)) and item is not None
+                for item in obj):
+            text = " | ".join(str(item).strip() for item in obj)
+            if text and len(text) <= 100:
+                yield path, text
     elif isinstance(obj, (str, int, float, bool)) and obj is not None:
         text = str(obj).strip()
         if text and len(text) <= 100:
